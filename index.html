@@ -1,0 +1,2443 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3Dたこ焼き職人 - TAKOYAKI MASTER 3D</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Zen Maru Gothic', sans-serif;
+            background: #1a120b;
+            color: #fff8eb;
+            touch-action: none;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .glass-panel {
+            background: rgba(34, 21, 12, 0.86);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(251, 191, 36, 0.28);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+        }
+        .btn-tactile {
+            transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.15s ease;
+        }
+        .btn-tactile:active {
+            transform: translateY(2px) scale(0.97);
+        }
+        #toast {
+            transition: opacity 0.25s ease, transform 0.25s ease;
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(255,255,255,0.05);
+            border-radius: 999px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(251, 191, 36, 0.45);
+            border-radius: 999px;
+        }
+    </style>
+</head>
+<body>
+    <!-- 3D描画領域 -->
+    <div id="canvas-container"></div>
+
+    <!-- トースト通知 -->
+    <div id="toast" class="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-50 opacity-0 -translate-y-2 px-5 py-2.5 rounded-full bg-amber-950/95 border border-amber-400/60 text-amber-100 text-sm font-bold shadow-xl whitespace-nowrap">
+        メッセージ
+    </div>
+
+    <!-- 上部ヘッダー -->
+    <header class="fixed top-0 left-0 right-0 z-20 p-2.5 sm:p-4 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div class="glass-panel rounded-2xl px-3.5 py-2 flex items-center gap-2.5 pointer-events-auto">
+            <span class="text-xl sm:text-2xl">🐙</span>
+            <div>
+                <h1 class="text-xs sm:text-base font-black tracking-wide text-amber-300 leading-tight">3Dたこ焼き職人</h1>
+                <p id="step-badge" class="text-[11px] sm:text-xs text-amber-100/80 font-bold">STEP 1: 油ひき</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+            <button id="btn-top-view" onclick="setCameraPreset('top')" class="glass-panel btn-tactile rounded-xl px-2.5 py-2 text-xs font-bold text-amber-200 hover:bg-amber-900/60">
+                🔝 真上視点
+            </button>
+            <button id="btn-angle-view" onclick="setCameraPreset('angled')" class="glass-panel btn-tactile rounded-xl px-2.5 py-2 text-xs font-bold text-amber-200 hover:bg-amber-900/60">
+                📐 斜め視点
+            </button>
+            <button onclick="openZukanModal()" class="glass-panel btn-tactile rounded-xl px-2.5 py-2 text-xs font-bold text-amber-200 hover:bg-amber-900/60 flex items-center gap-1">
+                <span>📖 図鑑</span>
+                <span id="zukan-count" class="bg-amber-500 text-stone-950 rounded-full px-1.5 py-0.2 text-[10px] font-black">0</span>
+            </button>
+            <button onclick="startNewGame()" class="glass-panel btn-tactile rounded-xl px-2.5 py-2 text-xs font-bold text-rose-200 hover:bg-rose-950/70">
+                🔄 最初から
+            </button>
+        </div>
+    </header>
+
+    <!-- 調理工程ツールバー（下部） -->
+    <div id="cooking-hud" class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 w-[95%] max-w-2xl pointer-events-auto">
+        <div class="glass-panel rounded-3xl p-2.5 sm:p-3 flex flex-col gap-2">
+            <div class="flex items-center justify-between px-2">
+                <span id="guide-text" class="text-xs sm:text-sm font-bold text-amber-200">
+                    油ひき棒をドラッグして6つの穴に油を塗ろう（塗りすぎ注意！）
+                </span>
+                <button id="btn-next-step" onclick="advanceStep()" class="btn-tactile bg-gradient-to-r from-amber-500 to-orange-500 text-stone-950 font-black text-xs px-3.5 py-1.5 rounded-xl shadow-lg whitespace-nowrap ml-2">
+                    次の工程へ ▶
+                </button>
+            </div>
+
+            <div class="grid grid-cols-5 gap-1.5 sm:gap-2">
+                <button data-tool="oil" onclick="selectTool('oil')" class="tool-btn btn-tactile rounded-2xl py-2 px-1 flex flex-col items-center justify-center bg-stone-800/90 border border-amber-500/30 text-xs font-bold">
+                    <span class="text-base sm:text-lg">🫙</span>
+                    <span class="mt-0.5">油ひき</span>
+                </button>
+                <button data-tool="batter" onclick="selectTool('batter')" class="tool-btn btn-tactile rounded-2xl py-2 px-1 flex flex-col items-center justify-center bg-stone-800/90 border border-amber-500/30 text-xs font-bold">
+                    <span class="text-base sm:text-lg">🥣</span>
+                    <span class="mt-0.5">生地注ぎ</span>
+                </button>
+                <button data-tool="octopus" onclick="selectTool('octopus')" class="tool-btn btn-tactile rounded-2xl py-2 px-1 flex flex-col items-center justify-center bg-stone-800/90 border border-amber-500/30 text-xs font-bold">
+                    <span class="text-base sm:text-lg">🐙</span>
+                    <span class="mt-0.5">タコ投入</span>
+                </button>
+                <button data-tool="veggie" onclick="selectTool('veggie')" class="tool-btn btn-tactile rounded-2xl py-2 px-1 flex flex-col items-center justify-center bg-stone-800/90 border border-amber-500/30 text-xs font-bold">
+                    <span class="text-base sm:text-lg">🌿</span>
+                    <span class="mt-0.5">具材パラ</span>
+                </button>
+                <button data-tool="pick" onclick="selectTool('pick')" class="tool-btn btn-tactile rounded-2xl py-2 px-1 flex flex-col items-center justify-center bg-stone-800/90 border border-amber-500/30 text-xs font-bold">
+                    <span class="text-base sm:text-lg">🥢</span>
+                    <span class="mt-0.5">裏返し</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 舟皿盛り付け＆トッピングHUD -->
+    <div id="serving-hud" class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 w-[95%] max-w-2xl hidden pointer-events-auto">
+        <div class="flex justify-end mb-1.5">
+            <button id="btn-toggle-topping-panel" onclick="toggleToppingPanel()" class="glass-panel btn-tactile rounded-full px-3.5 py-1.5 text-xs font-black text-amber-200 border border-amber-400/50">
+                🎛️ トッピングパネルを隠す
+            </button>
+        </div>
+
+        <div id="topping-panel-body" class="glass-panel rounded-3xl p-3 flex flex-col gap-2.5">
+            <div class="flex items-center justify-between px-1">
+                <span id="serving-guide" class="text-xs sm:text-sm font-bold text-amber-200">
+                    割り箸でクリックして舟皿へ移そう！（残り6個）
+                </span>
+                <button id="btn-finish-takoyaki" onclick="finishAndCompleteTakoyaki()" class="hidden btn-tactile bg-gradient-to-r from-emerald-400 to-teal-500 text-stone-950 font-black text-xs px-4 py-1.5 rounded-xl shadow-lg">
+                    ✨ 完成・URL発行
+                </button>
+            </div>
+
+            <div id="topping-tools" class="grid grid-cols-4 gap-2 hidden">
+                <button data-topping="sauce" onclick="selectTopping('sauce')" class="topping-btn btn-tactile rounded-2xl py-2 px-2 flex flex-col items-center bg-stone-800/90 border border-amber-500/30 text-xs font-bold">
+                    <span class="text-lg">🍯</span>
+                    <span>ソース</span>
+                </button>
+                <button data-topping="mayo" onclick="selectTopping('mayo')" class="topping-btn btn-tactile rounded-2xl py-2 px-2 flex flex-col items-center bg-stone-800/90 border border-amber-500/30 text-xs font-bold">
+                    <span class="text-lg">🤍</span>
+                    <span>マヨネーズ</span>
+                </button>
+                <button data-topping="katsu" onclick="selectTopping('katsu')" class="topping-btn btn-tactile rounded-2xl py-2 px-2 flex flex-col items-center bg-stone-800/90 border border-amber-500/30 text-xs font-bold">
+                    <span class="text-lg">🍂</span>
+                    <span>鰹節パラ</span>
+                </button>
+                <button onclick="clearToppings()" class="btn-tactile rounded-2xl py-2 px-2 flex flex-col items-center bg-rose-950/70 border border-rose-500/40 text-rose-200 text-xs font-bold">
+                    <span class="text-lg">🧹</span>
+                    <span>クリア</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 完成＆実食（最大5口かじり・共有）HUD -->
+    <div id="completed-hud" class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 w-[95%] max-w-2xl hidden pointer-events-auto">
+        <div class="glass-panel rounded-3xl p-3 flex flex-col gap-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <div id="eval-rank" class="text-sm sm:text-base font-black text-amber-300">★ 職人評価 ★</div>
+                    <div id="eval-comment" class="text-xs text-amber-100/85">たこ焼きをタップして浮かべ、画面タップで一口ずつかじろう！</div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="shareCurrentTakoyaki()" class="btn-tactile bg-amber-400 text-stone-950 font-black text-xs px-3.5 py-2 rounded-xl shadow">
+                        🔗 友達に共有
+                    </button>
+                    <button onclick="startNewGame()" class="btn-tactile bg-stone-700 text-amber-100 font-bold text-xs px-3.5 py-2 rounded-xl">
+                        🍳 もう一回焼く
+                    </button>
+                </div>
+            </div>
+            <div id="eat-status-bar" class="bg-stone-900/80 rounded-2xl px-3 py-2 flex items-center justify-between text-xs font-bold">
+                <span id="eat-guide-label">🥢 食べたい1個をタップすると目の前に浮きます</span>
+                <span id="bite-counter" class="text-amber-300">かじり具合: 選択待ち</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- たこ焼き図鑑モーダル -->
+    <div id="zukan-modal" class="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
+            <div class="p-4 border-b border-amber-500/25 flex items-center justify-between">
+                <h2 class="text-lg font-black text-amber-300">📖 自分のたこ焼き図鑑</h2>
+                <button onclick="closeZukanModal()" class="btn-tactile rounded-xl bg-stone-800 px-3 py-1.5 text-xs font-bold text-amber-200">✕ 閉じる</button>
+            </div>
+            <div id="zukan-list" class="p-4 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+        </div>
+    </div>
+
+    <!-- URL共有モーダル -->
+    <div id="share-modal" class="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl w-full max-w-md p-5 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <h2 class="text-base font-black text-amber-300">🔗 友達にたこ焼きを共有</h2>
+                <button onclick="closeShareModal()" class="btn-tactile rounded-xl bg-stone-800 px-2.5 py-1 text-xs font-bold">✕</button>
+            </div>
+            <p class="text-xs text-amber-100/80">10桁の英数字Room ID付きURLを発行しました！このURLを開くと、あなたが焼いてトッピングしたたこ焼きを3Dで観察したり、実際に食べたりできます。</p>
+            <input id="share-url-input" type="text" readonly class="w-full rounded-xl bg-stone-950/90 border border-amber-500/30 px-3 py-2 text-xs text-amber-200 select-all">
+            <button onclick="copyShareUrl()" class="btn-tactile w-full rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-stone-950 font-black py-2.5 text-sm shadow-lg">
+                📋 URLをコピーする
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 定数・軽量化用共有リソース・状態管理
+        // ==========================================
+        const ZUKAN_STORAGE_KEY = 'takoyaki_master_3d_zukan_v2';
+        const ROOM_STORAGE_PREFIX = 'takoyaki_master_3d_room_';
+        const MAX_PARTICLES = 45;
+        const MAX_STROKES_PER_TYPE = 32;
+        const MAX_KATSU = 140;
+
+        const HOLE_OFFSETS = [
+            new THREE.Vector3(-1.08, 0, -0.58),
+            new THREE.Vector3(0.0,   0, -0.58),
+            new THREE.Vector3(1.08,  0, -0.58),
+            new THREE.Vector3(-1.08, 0,  0.58),
+            new THREE.Vector3(0.0,   0,  0.58),
+            new THREE.Vector3(1.08,  0,  0.58)
+        ];
+        const BOAT_SLOT_OFFSETS = [
+            new THREE.Vector3(-1.05, 0.88, -0.32),
+            new THREE.Vector3(0.0,   0.88, -0.32),
+            new THREE.Vector3(1.05,  0.88, -0.32),
+            new THREE.Vector3(-1.05, 0.88,  0.32),
+            new THREE.Vector3(0.0,   0.88,  0.32),
+            new THREE.Vector3(1.05,  0.88,  0.32)
+        ];
+
+        // 共有ジオメトリ・マテリアル
+        const SHARED_GEO = {
+            sauceLineCap: new THREE.SphereGeometry(0.044, 8, 6),
+            mayoLineCap: new THREE.SphereGeometry(0.034, 8, 6),
+            katsuFlake: new THREE.PlaneGeometry(0.11, 0.048),
+            veggiePiece: new THREE.BoxGeometry(0.072, 0.028, 0.032),
+            dropVeggie: new THREE.BoxGeometry(0.075, 0.03, 0.034)
+        };
+        const SHARED_MAT = {
+            sauce: new THREE.MeshStandardMaterial({ color: 0x3b1608, roughness: 0.18, metalness: 0.08 }),
+            mayo: new THREE.MeshStandardMaterial({ color: 0xfffbeb, roughness: 0.24 }),
+            katsu: new THREE.MeshStandardMaterial({ color: 0xe8cfa8, roughness: 0.75, side: THREE.DoubleSide }),
+            greenVeg: new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.55 }),
+            gingerVeg: new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.55 })
+        };
+
+        const state = {
+            phase: 'cooking', // 'cooking' | 'serving' | 'completed'
+            tool: 'oil',      // 'oil' | 'batter' | 'octopus' | 'veggie' | 'pick'
+            topping: 'sauce', // 'sauce' | 'mayo' | 'katsu'
+            toppingPanelVisible: true,
+            isPointerDown: false,
+            pointerMode: null, // 'tool' | 'camera' | 'eat_or_cam'
+            lastPointer: { x: 0, y: 0 },
+            downPointer: { x: 0, y: 0 },
+            lastWorldPoint: null,
+            camYaw: 0,
+            camPitch: 0.72,
+            camDistance: 6.2,
+            spillAmount: 0,
+            holes: [],
+            toppings: {
+                sauceStrokes: [],
+                mayoStrokes: [],
+                katsuobushiPositions: [],
+                katsuobushiCount: 0
+            },
+            roomId: null,
+            eatMode: false,
+            focusedHoleIndex: null,
+            currentEvaluation: null
+        };
+
+        let scene, camera, renderer;
+        let ironGroup, boatGroup, toppingGroup;
+        let spillSurfaceMeshes = [];
+        let spillDripMeshes = [];
+        let toolMeshes = {};
+        let fallingParticles = [];
+        let audioCtx = null;
+        let lastVeggieDropTime = 0;
+        let lastKatsuDropTime = 0;
+        let lastToppingRebuildTime = 0;
+        let lastClockTime = performance.now();
+
+        const raycaster = new THREE.Raycaster();
+        const pointerNDC = new THREE.Vector2();
+        const workPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.22);
+
+        // ==========================================
+        // 効果音＆通知
+        // ==========================================
+        function ensureAudio() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) audioCtx = new AudioContextClass();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+        }
+
+        function playSound(type) {
+            try {
+                ensureAudio();
+                if (!audioCtx) return;
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                if (type === 'pop') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(340, now);
+                    osc.frequency.exponentialRampToValueAtTime(620, now + 0.08);
+                    gain.gain.setValueAtTime(0.11, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+                    osc.start(now);
+                    osc.stop(now + 0.09);
+                } else if (type === 'flip') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(220, now);
+                    osc.frequency.exponentialRampToValueAtTime(440, now + 0.14);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+                    osc.start(now);
+                    osc.stop(now + 0.15);
+                } else if (type === 'bite') {
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(290, now);
+                    osc.frequency.exponentialRampToValueAtTime(140, now + 0.11);
+                    gain.gain.setValueAtTime(0.13, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+                    osc.start(now);
+                    osc.stop(now + 0.12);
+                } else if (type === 'complete') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(523.25, now);
+                    osc.frequency.setValueAtTime(659.25, now + 0.09);
+                    osc.frequency.setValueAtTime(783.99, now + 0.18);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                    osc.start(now);
+                    osc.stop(now + 0.35);
+                }
+            } catch (_) {}
+        }
+
+        function showToast(msg) {
+            const el = document.getElementById('toast');
+            if (!el) return;
+            el.textContent = msg;
+            el.classList.remove('opacity-0', '-translate-y-2');
+            el.classList.add('opacity-100', 'translate-y-0');
+            clearTimeout(showToast._timer);
+            showToast._timer = setTimeout(() => {
+                el.classList.remove('opacity-100', 'translate-y-0');
+                el.classList.add('opacity-0', '-translate-y-2');
+            }, 2200);
+        }
+
+        // ==========================================
+        // 凹み穴付き鉄板・半円〜球体たこ焼き・舟皿の3D構築
+        // ==========================================
+        function createRecessedIronPlate() {
+            const group = new THREE.Group();
+
+            const w = 3.88;
+            const d = 2.42;
+            const plateShape = new THREE.Shape();
+            plateShape.moveTo(-w / 2, -d / 2);
+            plateShape.lineTo(w / 2, -d / 2);
+            plateShape.lineTo(w / 2, d / 2);
+            plateShape.lineTo(-w / 2, d / 2);
+            plateShape.closePath();
+
+            HOLE_OFFSETS.forEach(off => {
+                const holePath = new THREE.Path();
+                holePath.absarc(off.x, -off.z, 0.44, 0, Math.PI * 2, true);
+                plateShape.holes.push(holePath);
+            });
+
+            const extrudeGeo = new THREE.ExtrudeGeometry(plateShape, {
+                depth: 0.24,
+                bevelEnabled: true,
+                bevelThickness: 0.02,
+                bevelSize: 0.02,
+                bevelSegments: 1,
+                curveSegments: 22
+            });
+            extrudeGeo.rotateX(Math.PI / 2);
+
+            const ironMat = new THREE.MeshStandardMaterial({
+                color: 0x2a2a2d,
+                roughness: 0.42,
+                metalness: 0.72
+            });
+            const topDeck = new THREE.Mesh(extrudeGeo, ironMat);
+            topDeck.position.y = 0.22;
+            topDeck.receiveShadow = true;
+            group.add(topDeck);
+
+            const bottomSlab = new THREE.Mesh(
+                new THREE.BoxGeometry(3.78, 0.08, 2.32),
+                new THREE.MeshStandardMaterial({ color: 0x1a1a1d, roughness: 0.55, metalness: 0.65 })
+            );
+            bottomSlab.position.y = -0.04;
+            bottomSlab.receiveShadow = true;
+            group.add(bottomSlab);
+
+            const wallGeo = new THREE.CylinderGeometry(0.44, 0.39, 0.24, 22, 1, true);
+            const wallMat = new THREE.MeshStandardMaterial({
+                color: 0x161618,
+                roughness: 0.35,
+                metalness: 0.75,
+                side: THREE.DoubleSide
+            });
+            HOLE_OFFSETS.forEach(off => {
+                const innerWall = new THREE.Mesh(wallGeo, wallMat);
+                innerWall.position.set(off.x, 0.1, off.z);
+                group.add(innerWall);
+            });
+
+            return group;
+        }
+
+        function createHalfDomeDoughGeometry(radius, widthSegments, heightSegments) {
+            const geo = new THREE.SphereGeometry(radius, widthSegments, heightSegments, 0, Math.PI * 2, 0, Math.PI * 0.5);
+            const posAttr = geo.attributes.position;
+            for (let i = 0; i < posAttr.count; i++) {
+                const y = posAttr.getY(i);
+                if (y < 0.005) {
+                    posAttr.setY(i, 0);
+                }
+            }
+            geo.computeVertexNormals();
+            return geo;
+        }
+
+        function createBittenDoughGeometry(radius, widthSegments, heightSegments) {
+            const geo = new THREE.SphereGeometry(radius, widthSegments, heightSegments);
+            const pos = geo.attributes.position;
+            const biteCenter = new THREE.Vector3(0.0, 0.06, radius * 0.78);
+            const biteRadius = radius * 0.66;
+
+            for (let i = 0; i < pos.count; i++) {
+                const vx = pos.getX(i);
+                const vy = pos.getY(i);
+                const vz = pos.getZ(i);
+                const v = new THREE.Vector3(vx, vy, vz);
+                const d = v.distanceTo(biteCenter);
+                if (d < biteRadius) {
+                    const t = 1 - (d / biteRadius);
+                    const pushBack = t * t * (radius * 0.56);
+                    v.z -= pushBack;
+                    v.y -= pushBack * 0.12;
+                    pos.setXYZ(i, v.x, v.y, v.z);
+                }
+            }
+            geo.computeVertexNormals();
+            return geo;
+        }
+
+        function initThree() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x191009);
+
+            camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 100);
+            updateCameraFromAngles();
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            const ambient = new THREE.AmbientLight(0xfff3db, 0.82);
+            scene.add(ambient);
+
+            const dirLight = new THREE.DirectionalLight(0xfff7ed, 1.15);
+            dirLight.position.set(4, 9, 5);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 512;
+            dirLight.shadow.mapSize.height = 512;
+            scene.add(dirLight);
+
+            const warmGlow = new THREE.PointLight(0xff8c24, 1.25, 9);
+            warmGlow.position.set(0, 1.5, 0);
+            scene.add(warmGlow);
+
+            const tableMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(14, 0.4, 10),
+                new THREE.MeshStandardMaterial({ color: 0x3b2314, roughness: 0.75 })
+            );
+            tableMesh.position.set(0, -0.45, 0);
+            tableMesh.receiveShadow = true;
+            scene.add(tableMesh);
+
+            ironGroup = createRecessedIronPlate();
+            ironGroup.position.set(0, 0, 0);
+            scene.add(ironGroup);
+
+            spillSurfaceMeshes = [];
+            spillDripMeshes = [];
+            const spillMat = new THREE.MeshStandardMaterial({
+                color: 0xfde68a,
+                roughness: 0.3,
+                transparent: true,
+                opacity: 0.92
+            });
+
+            const patchCoords = [
+                [-0.55, 0.0], [0.55, 0.0], [-1.55, 0.0], [1.55, 0.0],
+                [-0.55, -0.92], [0.55, -0.92], [-0.55, 0.92], [0.55, 0.92]
+            ];
+            const patchGeo = new THREE.CylinderGeometry(0.42, 0.48, 0.025, 16);
+            patchCoords.forEach(([px, pz]) => {
+                const puddle = new THREE.Mesh(patchGeo, spillMat);
+                puddle.position.set(px, 0.23, pz);
+                puddle.visible = false;
+                ironGroup.add(puddle);
+                spillSurfaceMeshes.push(puddle);
+            });
+
+            const dripCoords = [
+                [-1.94, -0.58, 0], [0.0, -1.21, Math.PI / 2], [1.94, -0.58, Math.PI],
+                [-1.94, 0.58, 0], [0.0, 1.21, -Math.PI / 2], [1.94, 0.58, Math.PI]
+            ];
+            const streamGeo = new THREE.CylinderGeometry(0.055, 0.075, 0.42, 10);
+            const blobGeo = new THREE.SphereGeometry(0.085, 10, 8);
+            dripCoords.forEach(([dx, dz, rotY]) => {
+                const dripGroup = new THREE.Group();
+                dripGroup.position.set(dx, 0.14, dz);
+                dripGroup.rotation.y = rotY;
+
+                const stream = new THREE.Mesh(streamGeo, spillMat);
+                stream.position.set(0.05, -0.18, 0);
+                dripGroup.add(stream);
+
+                const blob = new THREE.Mesh(blobGeo, spillMat);
+                blob.scale.set(1.0, 1.35, 1.0);
+                blob.position.set(0.06, -0.38, 0);
+                dripGroup.add(blob);
+
+                dripGroup.visible = false;
+                ironGroup.add(dripGroup);
+                spillDripMeshes.push(dripGroup);
+            });
+
+            const domeGeo = createHalfDomeDoughGeometry(0.45, 22, 14);
+            const fullSphereGeo = new THREE.SphereGeometry(0.45, 22, 18);
+            const bittenGeo = createBittenDoughGeometry(0.45, 22, 18);
+            const oilGeo = new THREE.CylinderGeometry(0.39, 0.37, 0.035, 20);
+
+            state.holes = [];
+            HOLE_OFFSETS.forEach((offset, idx) => {
+                const oilMesh = new THREE.Mesh(
+                    oilGeo,
+                    new THREE.MeshStandardMaterial({
+                        color: 0xfacc15,
+                        emissive: 0x854d0e,
+                        emissiveIntensity: 0.25,
+                        roughness: 0.08,
+                        metalness: 0.25,
+                        transparent: true,
+                        opacity: 0
+                    })
+                );
+                oilMesh.position.set(offset.x, 0.015, offset.z);
+                ironGroup.add(oilMesh);
+
+                const ballMesh = new THREE.Group();
+                ballMesh.position.set(offset.x, 0.02, offset.z);
+                ballMesh.visible = false;
+                ironGroup.add(ballMesh);
+
+                const doughMat = new THREE.MeshStandardMaterial({
+                    color: 0xfde68a,
+                    roughness: 0.55,
+                    metalness: 0.04
+                });
+                const doughSphere = new THREE.Mesh(domeGeo, doughMat);
+                doughSphere.userData.domeGeo = domeGeo;
+                doughSphere.userData.fullSphereGeo = fullSphereGeo;
+                doughSphere.userData.bittenGeo = bittenGeo;
+                doughSphere.castShadow = true;
+                doughSphere.receiveShadow = true;
+                ballMesh.add(doughSphere);
+
+                const biteCutGroup = new THREE.Group();
+                biteCutGroup.visible = false;
+
+                const cutFace = new THREE.Mesh(
+                    new THREE.CircleGeometry(0.29, 20),
+                    new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.25, side: THREE.DoubleSide })
+                );
+                cutFace.position.set(0, 0.04, 0.23);
+                biteCutGroup.add(cutFace);
+
+                const cutCrustRim = new THREE.Mesh(
+                    new THREE.TorusGeometry(0.28, 0.042, 8, 20),
+                    new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.45, side: THREE.DoubleSide })
+                );
+                cutCrustRim.position.set(0, 0.04, 0.235);
+                biteCutGroup.add(cutCrustRim);
+
+                const cutOctoPiece = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.125, 12, 10),
+                    new THREE.MeshStandardMaterial({
+                        color: 0xff2a55,
+                        emissive: 0x660018,
+                        emissiveIntensity: 0.25,
+                        roughness: 0.28,
+                        side: THREE.DoubleSide
+                    })
+                );
+                cutOctoPiece.scale.set(1.15, 0.85, 0.8);
+                cutOctoPiece.position.set(0, 0.02, 0.25);
+                biteCutGroup.add(cutOctoPiece);
+
+                const cutVeggieGroup = new THREE.Group();
+                const cutVeggie1 = new THREE.Mesh(SHARED_GEO.veggiePiece, SHARED_MAT.greenVeg);
+                cutVeggie1.position.set(-0.07, 0.11, 0.25);
+                cutVeggie1.rotation.set(0.25, 0.3, 0.2);
+
+                const cutVeggie2 = new THREE.Mesh(SHARED_GEO.veggiePiece, SHARED_MAT.gingerVeg);
+                cutVeggie2.position.set(0.08, 0.08, 0.25);
+                cutVeggie2.rotation.set(-0.2, -0.2, 0.35);
+                cutVeggieGroup.add(cutVeggie1, cutVeggie2);
+                biteCutGroup.add(cutVeggieGroup);
+
+                ballMesh.add(biteCutGroup);
+
+                const octoGroup = new THREE.Group();
+                octoGroup.visible = false;
+                const octoHead = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.155, 14, 12),
+                    new THREE.MeshStandardMaterial({
+                        color: 0xff2a55,
+                        emissive: 0x77001c,
+                        emissiveIntensity: 0.35,
+                        roughness: 0.25
+                    })
+                );
+                octoHead.scale.set(1.2, 0.85, 1.2);
+                octoGroup.add(octoHead);
+                const legGeo = new THREE.CylinderGeometry(0.032, 0.022, 0.15, 6);
+                const legMat = new THREE.MeshStandardMaterial({ color: 0xff5c7a, roughness: 0.3 });
+                for (let l = 0; l < 4; l++) {
+                    const leg = new THREE.Mesh(legGeo, legMat);
+                    const ang = (l / 4) * Math.PI * 2;
+                    leg.position.set(Math.cos(ang) * 0.09, -0.02, Math.sin(ang) * 0.09);
+                    leg.rotation.z = Math.cos(ang) * 0.45;
+                    leg.rotation.x = Math.sin(ang) * 0.45;
+                    octoGroup.add(leg);
+                }
+                ballMesh.add(octoGroup);
+
+                const veggieGroup = new THREE.Group();
+                ballMesh.add(veggieGroup);
+
+                // 単体のたこ焼きにしっかり付いてくるトッピンググループ（選ばれて浮上したあとも消えずに追従）
+                const itemToppingGroup = new THREE.Group();
+                ballMesh.add(itemToppingGroup);
+
+                state.holes.push({
+                    index: idx,
+                    localPos: offset.clone(),
+                    oilAmount: 0,
+                    hasBatter: false,
+                    batterAmount: 0,
+                    hasOctopus: false,
+                    octopusPos: new THREE.Vector3(0, 0.32, 0),
+                    veggieAmount: 0,
+                    cookProgress: 0,
+                    isFlipped: false,
+                    isRuined: false,
+                    isServed: false,
+                    bitesTaken: 0,
+                    maxBites: 3,
+                    targetFlipRotZ: 0,
+                    oilMesh,
+                    ballMesh,
+                    doughSphere,
+                    doughMat,
+                    biteCutGroup,
+                    crossMesh: cutFace,
+                    innerOctoMesh: cutOctoPiece,
+                    cutVeggieGroup,
+                    octoGroup,
+                    veggieGroup,
+                    itemToppingGroup,
+                    veggies: []
+                });
+            });
+
+            boatGroup = new THREE.Group();
+            boatGroup.position.set(0, 0.05, 0);
+            boatGroup.visible = false;
+            scene.add(boatGroup);
+
+            const boatBody = new THREE.Mesh(
+                new THREE.BoxGeometry(3.35, 0.34, 1.48),
+                new THREE.MeshStandardMaterial({ color: 0xd9a066, roughness: 0.78 })
+            );
+            boatBody.position.y = 0.17;
+            boatBody.castShadow = true;
+            boatBody.receiveShadow = true;
+            boatGroup.add(boatBody);
+
+            const boatRim = new THREE.Mesh(
+                new THREE.BoxGeometry(3.48, 0.11, 1.6),
+                new THREE.MeshStandardMaterial({ color: 0xc48b52, roughness: 0.72 })
+            );
+            boatRim.position.y = 0.34;
+            boatGroup.add(boatRim);
+
+            toppingGroup = new THREE.Group();
+            boatGroup.add(toppingGroup);
+
+            fallingParticles = [];
+            createToolMeshes();
+            resetAllHolesState();
+        }
+
+        function createToolMeshes() {
+            const oilBrush = new THREE.Group();
+            const handle = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.045, 0.045, 0.75, 10),
+                new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.6 })
+            );
+            handle.position.y = 0.45;
+            const swab = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.14, 0.16, 0.22, 12),
+                new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.85 })
+            );
+            swab.position.y = 0.08;
+            oilBrush.add(handle, swab);
+            oilBrush.visible = false;
+            scene.add(oilBrush);
+            toolMeshes.oil = oilBrush;
+
+            const ladle = new THREE.Group();
+            const cup = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.22, 0.15, 0.35, 14),
+                new THREE.MeshStandardMaterial({ color: 0xe5e7eb, metalness: 0.7, roughness: 0.25 })
+            );
+            cup.position.y = 0.25;
+            const spout = new THREE.Mesh(
+                new THREE.ConeGeometry(0.07, 0.18, 10),
+                new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.7, roughness: 0.25 })
+            );
+            spout.position.set(0.18, 0.14, 0);
+            spout.rotation.z = -0.65;
+            ladle.add(cup, spout);
+            ladle.visible = false;
+            scene.add(ladle);
+            toolMeshes.batter = ladle;
+
+            const pick = new THREE.Group();
+            const needle = new THREE.Mesh(
+                new THREE.ConeGeometry(0.035, 0.65, 8),
+                new THREE.MeshStandardMaterial({ color: 0xf3f4f6, metalness: 0.85, roughness: 0.2 })
+            );
+            needle.rotation.x = Math.PI;
+            needle.position.y = 0.25;
+            const grip = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.075, 0.075, 0.36, 10),
+                new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 })
+            );
+            grip.position.y = 0.72;
+            pick.add(needle, grip);
+            pick.visible = false;
+            scene.add(pick);
+            toolMeshes.pick = pick;
+        }
+
+        function resetAllHolesState() {
+            state.spillAmount = 0;
+            state.eatMode = false;
+            state.focusedHoleIndex = null;
+            state.currentEvaluation = null;
+            state.roomId = null;
+            state.toppings = {
+                sauceStrokes: [],
+                mayoStrokes: [],
+                katsuobushiPositions: [],
+                katsuobushiCount: 0
+            };
+
+            fallingParticles.forEach(p => scene.remove(p.mesh));
+            fallingParticles = [];
+
+            if (toppingGroup) {
+                while (toppingGroup.children.length > 0) {
+                    toppingGroup.remove(toppingGroup.children[0]);
+                }
+            }
+
+            spillSurfaceMeshes.forEach(m => {
+                m.visible = false;
+                m.scale.set(1, 1, 1);
+            });
+            spillDripMeshes.forEach(m => {
+                m.visible = false;
+                m.scale.set(1, 1, 1);
+            });
+
+            state.holes.forEach(h => {
+                h.oilAmount = 0;
+                h.hasBatter = false;
+                h.batterAmount = 0;
+                h.hasOctopus = false;
+                h.octopusPos.set(0, 0.32, 0);
+                h.veggieAmount = 0;
+                h.cookProgress = 0;
+                h.isFlipped = false;
+                h.isRuined = false;
+                h.isServed = false;
+                h.bitesTaken = 0;
+                h.maxBites = 3;
+                h.targetFlipRotZ = 0;
+
+                if (h.ballMesh.parent !== ironGroup) {
+                    ironGroup.add(h.ballMesh);
+                }
+                if (h.doughSphere.userData.domeGeo) {
+                    h.doughSphere.geometry = h.doughSphere.userData.domeGeo;
+                }
+                h.ballMesh.position.set(h.localPos.x, 0.02, h.localPos.z);
+                h.ballMesh.rotation.set(0, 0, 0);
+                h.ballMesh.scale.set(1, 1, 1);
+                h.ballMesh.visible = false;
+                h.biteCutGroup.visible = false;
+                h.biteCutGroup.scale.set(1, 1, 1);
+                h.octoGroup.visible = false;
+                h.oilMesh.material.opacity = 0;
+                h.oilMesh.scale.set(1, 1, 1);
+
+                h.veggies.forEach(v => h.veggieGroup.remove(v));
+                h.veggies = [];
+
+                while (h.itemToppingGroup.children.length > 0) {
+                    h.itemToppingGroup.remove(h.itemToppingGroup.children[0]);
+                }
+            });
+        }
+
+        // ==========================================
+        // カメラ・視点操作
+        // ==========================================
+        function updateCameraFromAngles() {
+            if (!camera) return;
+            const r = state.camDistance;
+            const cp = Math.cos(state.camPitch);
+            const sp = Math.sin(state.camPitch);
+            const cy = Math.cos(state.camYaw);
+            const sy = Math.sin(state.camYaw);
+
+            camera.position.set(
+                r * cp * sy,
+                Math.max(1.2, r * sp),
+                r * cp * cy
+            );
+            camera.lookAt(0, 0.25, 0);
+        }
+
+        function setCameraPreset(preset) {
+            if (preset === 'top') {
+                state.camYaw = 0;
+                state.camPitch = 1.52;
+                state.camDistance = 5.4;
+                showToast('真上視点に切り替えました');
+            } else {
+                state.camYaw = 0;
+                state.camPitch = 0.72;
+                state.camDistance = 6.2;
+                showToast('斜め視点に切り替えました');
+            }
+            updateCameraFromAngles();
+        }
+
+        // ==========================================
+        // ゲーム進行・ツール選択
+        // ==========================================
+        function startNewGame() {
+            ensureAudio();
+            state.phase = 'cooking';
+            state.tool = 'oil';
+            state.toppingPanelVisible = true;
+            resetAllHolesState();
+
+            ironGroup.visible = true;
+            boatGroup.visible = false;
+
+            document.getElementById('cooking-hud').classList.remove('hidden');
+            document.getElementById('serving-hud').classList.add('hidden');
+            document.getElementById('completed-hud').classList.add('hidden');
+            document.getElementById('topping-tools').classList.add('hidden');
+            document.getElementById('btn-finish-takoyaki').classList.add('hidden');
+
+            updateStepUI();
+            syncToolButtons();
+            showToast('新しい鉄板を用意しました！油ひきから始めましょう');
+        }
+
+        function selectTool(toolName) {
+            if (state.phase !== 'cooking') return;
+            state.tool = toolName;
+            syncToolButtons();
+            updateGuideByTool();
+        }
+
+        function syncToolButtons() {
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                const active = btn.dataset.tool === state.tool;
+                btn.classList.toggle('bg-amber-500', active);
+                btn.classList.toggle('text-stone-950', active);
+                btn.classList.toggle('bg-stone-800/90', !active);
+                btn.classList.toggle('text-amber-100', !active);
+            });
+        }
+
+        function updateGuideByTool() {
+            const guide = document.getElementById('guide-text');
+            if (!guide) return;
+            if (state.tool === 'oil') {
+                guide.textContent = '油ひきをドラッグして穴に油を塗ろう（やりすぎるとベチャベチャに…）';
+            } else if (state.tool === 'batter') {
+                guide.textContent = '穴の上で押したまま生地を注ごう（裏返すまでは片面平たいよ！）';
+            } else if (state.tool === 'octopus') {
+                guide.textContent = '入れたい位置をタップしてタコを入れよう';
+            } else if (state.tool === 'veggie') {
+                guide.textContent = 'カーソル移動やスワイプで具材をパラパラ振りかけよう！';
+            } else if (state.tool === 'pick') {
+                guide.textContent = 'たこ焼きを下から上へスワイプして丸く裏返そう！';
+            }
+        }
+
+        function updateStepUI() {
+            const badge = document.getElementById('step-badge');
+            const nextBtn = document.getElementById('btn-next-step');
+            if (!badge || !nextBtn) return;
+
+            if (state.tool === 'oil' || state.tool === 'batter') {
+                badge.textContent = 'STEP 1: 油ひき＆生地注ぎ';
+                nextBtn.textContent = 'タコ・具材へ ▶';
+            } else if (state.tool === 'octopus' || state.tool === 'veggie') {
+                badge.textContent = 'STEP 2: タコ＆具材投入';
+                nextBtn.textContent = '裏返しへ ▶';
+            } else {
+                badge.textContent = 'STEP 3: 焼き＆裏返し';
+                nextBtn.textContent = '舟皿へ移す ▶';
+            }
+            updateGuideByTool();
+        }
+
+        function advanceStep() {
+            if (state.phase !== 'cooking') return;
+            if (state.tool === 'oil') {
+                selectTool('batter');
+            } else if (state.tool === 'batter') {
+                selectTool('octopus');
+            } else if (state.tool === 'octopus') {
+                selectTool('veggie');
+            } else if (state.tool === 'veggie') {
+                selectTool('pick');
+            } else {
+                enterServingPhase();
+            }
+            updateStepUI();
+        }
+
+        function enterServingPhase() {
+            const anyBatter = state.holes.some(h => h.hasBatter);
+            if (!anyBatter) {
+                showToast('まずは生地を注いで焼いてみましょう！');
+                return;
+            }
+            state.phase = 'serving';
+            state.tool = 'pick';
+
+            document.getElementById('cooking-hud').classList.add('hidden');
+            document.getElementById('serving-hud').classList.remove('hidden');
+            document.getElementById('topping-tools').classList.add('hidden');
+            document.getElementById('btn-finish-takoyaki').classList.add('hidden');
+            updateServingGuide();
+            showToast('割り箸でクリックして鉄板から舟皿へ移そう！');
+        }
+
+        function updateServingGuide() {
+            const remaining = state.holes.filter(h => h.hasBatter && !h.isServed).length;
+            const guide = document.getElementById('serving-guide');
+            if (remaining > 0) {
+                guide.textContent = `割り箸でクリックして舟皿へ移そう！（鉄板に残り${remaining}個）`;
+            } else {
+                guide.textContent = '舟皿に盛り付け完了！クリックしながら動かしてソース・マヨをかけよう';
+                document.getElementById('topping-tools').classList.remove('hidden');
+                document.getElementById('btn-finish-takoyaki').classList.remove('hidden');
+            }
+        }
+
+        function toggleToppingPanel() {
+            state.toppingPanelVisible = !state.toppingPanelVisible;
+            const body = document.getElementById('topping-panel-body');
+            const btn = document.getElementById('btn-toggle-topping-panel');
+            if (state.toppingPanelVisible) {
+                body.classList.remove('hidden');
+                btn.textContent = '🎛️ トッピングパネルを隠す';
+            } else {
+                body.classList.add('hidden');
+                btn.textContent = '🎛️ トッピングパネルを表示';
+            }
+        }
+
+        function selectTopping(tName) {
+            state.topping = tName;
+            document.querySelectorAll('.topping-btn').forEach(btn => {
+                const active = btn.dataset.topping === tName;
+                btn.classList.toggle('bg-amber-500', active);
+                btn.classList.toggle('text-stone-950', active);
+                btn.classList.toggle('bg-stone-800/90', !active);
+                btn.classList.toggle('text-amber-100', !active);
+            });
+            if (tName === 'sauce') showToast('クリックしながら動かしてソースを垂らそう！');
+            if (tName === 'mayo') showToast('クリックしながら動かしてマヨネーズを垂らそう！');
+            if (tName === 'katsu') showToast('スワイプやタップで鰹節をパラパラ落とそう！');
+        }
+
+        function clearToppings() {
+            state.toppings = {
+                sauceStrokes: [],
+                mayoStrokes: [],
+                katsuobushiPositions: [],
+                katsuobushiCount: 0
+            };
+            rebuildToppingMeshes(true);
+            showToast('トッピングをリセットしました');
+        }
+
+        // ==========================================
+        // 3D操作ロジック
+        // ==========================================
+        function getNearestHoleIndex(worldPt, maxDist = 0.85) {
+            if (!ironGroup) return -1;
+            const localPt = worldPt.clone().applyMatrix4(ironGroup.matrixWorld.clone().invert());
+            let bestIdx = -1;
+            let bestD = maxDist;
+            state.holes.forEach((h, i) => {
+                const dx = localPt.x - h.localPos.x;
+                const dz = localPt.z - h.localPos.z;
+                const d = Math.hypot(dx, dz);
+                if (d < bestD) {
+                    bestD = d;
+                    bestIdx = i;
+                }
+            });
+            return bestIdx;
+        }
+
+        function applyOilAt(worldPt) {
+            const idx = getNearestHoleIndex(worldPt, 0.8);
+            if (idx < 0) return;
+            const h = state.holes[idx];
+            h.oilAmount = Math.min(1.6, h.oilAmount + 0.05);
+            if (h.oilAmount > 1.15 && Math.random() < 0.05) {
+                showToast('油が多すぎます！油っぽくなりそう…');
+            }
+        }
+
+        function pourBatterStep(worldPt, dt) {
+            if (!ironGroup) return;
+            const localPt = worldPt.clone().applyMatrix4(ironGroup.matrixWorld.clone().invert());
+            const idx = getNearestHoleIndex(worldPt, 0.86);
+
+            if (idx >= 0) {
+                const h = state.holes[idx];
+                h.hasBatter = true;
+                h.batterAmount = Math.min(2.2, h.batterAmount + dt * 0.95);
+                if (h.batterAmount > 1.3) {
+                    state.spillAmount = Math.min(1.6, state.spillAmount + dt * 0.65);
+                }
+            } else if (Math.abs(localPt.x) < 2.02 && Math.abs(localPt.z) < 1.3) {
+                state.spillAmount = Math.min(1.6, state.spillAmount + dt * 0.75);
+                const nearest = getNearestHoleIndex(worldPt, 1.5);
+                if (nearest >= 0 && state.holes[nearest].hasBatter) {
+                    state.holes[nearest].batterAmount = Math.min(2.2, state.holes[nearest].batterAmount + dt * 0.35);
+                }
+            }
+        }
+
+        function placeOctopusAt(worldPt) {
+            const idx = getNearestHoleIndex(worldPt, 0.86);
+            if (idx < 0) {
+                showToast('生地が入った穴をタップしてタコを入れよう！');
+                return;
+            }
+            const h = state.holes[idx];
+            if (!h.hasBatter) {
+                showToast('先に生地を注いでね！');
+                return;
+            }
+            const localPt = worldPt.clone().applyMatrix4(ironGroup.matrixWorld.clone().invert());
+            const ox = Math.max(-0.22, Math.min(0.22, localPt.x - h.localPos.x));
+            const oz = Math.max(-0.22, Math.min(0.22, localPt.z - h.localPos.z));
+
+            const domeTopY = 0.24 + Math.min(0.2, h.batterAmount * 0.13);
+            h.hasOctopus = true;
+            h.octopusPos.set(ox, domeTopY, oz);
+            h.octoGroup.visible = true;
+            h.octoGroup.position.copy(h.octopusPos);
+
+            if (h.cookProgress < 0.12 || h.cookProgress > 0.78) {
+                h.isRuined = true;
+            }
+            playSound('pop');
+            showToast('タコを投入！');
+        }
+
+        function dropVeggieAt(worldPoint, isTap) {
+            const now = performance.now();
+            if (!isTap && now - lastVeggieDropTime < 45) return;
+            lastVeggieDropTime = now;
+            if (fallingParticles.length >= MAX_PARTICLES) return;
+
+            const idx = getNearestHoleIndex(worldPoint, 1.45);
+            const targetHole = idx >= 0 ? state.holes[idx] : state.holes.find(h => h.hasBatter && !h.isServed);
+            if (!targetHole || !targetHole.hasBatter || targetHole.isServed) return;
+
+            targetHole.veggieAmount = Math.min(2.2, targetHole.veggieAmount + 0.1);
+
+            const spawnCount = isTap ? 4 : 2;
+            for (let s = 0; s < spawnCount; s++) {
+                if (fallingParticles.length >= MAX_PARTICLES) break;
+                const isGinger = Math.random() < 0.35;
+                const dropPiece = new THREE.Mesh(
+                    SHARED_GEO.dropVeggie,
+                    isGinger ? SHARED_MAT.gingerVeg : SHARED_MAT.greenVeg
+                );
+                const jx = worldPoint.x + (Math.random() - 0.5) * 0.45;
+                const jz = worldPoint.z + (Math.random() - 0.5) * 0.45;
+                dropPiece.position.set(jx, 1.55 + Math.random() * 0.35, jz);
+                dropPiece.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+                scene.add(dropPiece);
+
+                fallingParticles.push({
+                    mesh: dropPiece,
+                    vx: (Math.random() - 0.5) * 0.45,
+                    vy: -(2.6 + Math.random() * 1.1),
+                    vz: (Math.random() - 0.5) * 0.45,
+                    rvx: (Math.random() - 0.5) * 7,
+                    rvy: (Math.random() - 0.5) * 7,
+                    targetHole: targetHole,
+                    isGinger: isGinger
+                });
+            }
+            if (isTap) playSound('pop');
+        }
+
+        function addVeggieToHole(targetHole, isGinger, worldDropPos) {
+            if (!targetHole || !targetHole.hasBatter) return;
+            if (targetHole.veggies.length < 70) {
+                const vegMesh = new THREE.Mesh(
+                    SHARED_GEO.veggiePiece,
+                    isGinger ? SHARED_MAT.gingerVeg : SHARED_MAT.greenVeg
+                );
+
+                const idxCount = targetHole.veggies.length;
+                const phi = ((idxCount * 0.61803398875) % 1) * Math.PI - Math.PI * 0.5;
+                const theta = idxCount * 2.39996323 + (Math.random() - 0.5) * 0.45;
+                const r = 0.454;
+
+                let vx = Math.cos(phi) * Math.cos(theta) * r;
+                let vy = Math.sin(phi) * r;
+                let vz = Math.cos(phi) * Math.sin(theta) * r;
+
+                if (worldDropPos) {
+                    const localPt = worldDropPos.clone().applyMatrix4(ironGroup.matrixWorld.clone().invert());
+                    const dx = Math.max(-0.28, Math.min(0.28, localPt.x - targetHole.localPos.x));
+                    const dz = Math.max(-0.28, Math.min(0.28, localPt.z - targetHole.localPos.z));
+                    vx = vx * 0.55 + dx * 0.85;
+                    vz = vz * 0.55 + dz * 0.85;
+                    const normLen = Math.hypot(vx, vy, vz) || 1;
+                    vx = (vx / normLen) * r;
+                    vy = (vy / normLen) * r;
+                    vz = (vz / normLen) * r;
+                }
+
+                vegMesh.position.set(vx, vy, vz);
+                vegMesh.lookAt(vegMesh.position.clone().multiplyScalar(2));
+                vegMesh.rotateX(Math.PI / 2);
+
+                targetHole.veggieGroup.add(vegMesh);
+                targetHole.veggies.push(vegMesh);
+            }
+        }
+
+        function tryFlipHoleBySwipe(startWorldPt, endWorldPt, deltaScreenY) {
+            if (deltaScreenY > -14) return;
+            const idx = getNearestHoleIndex(startWorldPt, 0.86);
+            if (idx < 0) return;
+            const h = state.holes[idx];
+            if (!h.hasBatter || h.isServed) return;
+
+            const wasFirstFlip = !h.isFlipped;
+            h.isFlipped = true;
+            h.targetFlipRotZ += Math.PI;
+
+            if (h.doughSphere.userData.fullSphereGeo) {
+                h.doughSphere.geometry = h.doughSphere.userData.fullSphereGeo;
+            }
+
+            if (h.cookProgress > 0.95) {
+                h.cookProgress = 0.65;
+            } else {
+                h.cookProgress = Math.max(h.cookProgress, 0.45);
+            }
+
+            if (wasFirstFlip && (h.cookProgress < 0.25 || state.spillAmount > 0.85)) {
+                h.isRuined = true;
+                showToast('まだ生地が柔らかくて形が少し崩れた…！');
+            } else {
+                showToast('クルッと丸く裏返せた！ずっと丸いまま焼けるよ');
+            }
+            playSound('flip');
+        }
+
+        function serveHoleToBoat(worldPt) {
+            const idx = getNearestHoleIndex(worldPt, 0.9);
+            if (idx < 0) return;
+            const h = state.holes[idx];
+            if (!h.hasBatter || h.isServed) return;
+
+            h.isServed = true;
+            h.isFlipped = true;
+            if (h.doughSphere.userData.fullSphereGeo) {
+                h.doughSphere.geometry = h.doughSphere.userData.fullSphereGeo;
+            }
+            h.octoGroup.visible = false;
+            h.ballMesh.visible = false;
+            playSound('pop');
+
+            const remaining = state.holes.filter(item => item.hasBatter && !item.isServed).length;
+            if (remaining > 0) {
+                showToast(`舟皿へ移しました！（鉄板に残り${remaining}個）`);
+            } else {
+                showToast('全部舟皿へ移りました！トッピングを楽しもう');
+            }
+            updateServingGuide();
+        }
+
+        // すべての盛り付け済みたこ焼き（食べ終わったものも含め固定スロット順を保持）
+        function getAllServedSlotInfoList() {
+            const servedHoles = state.holes.filter(h => h.hasBatter && h.isServed);
+            return servedHoles.map((h, i) => {
+                const slot = BOAT_SLOT_OFFSETS[i % BOAT_SLOT_OFFSETS.length];
+                const baseSize = 0.78 + Math.min(0.54, h.batterAmount * 0.32);
+                const isAliveOnBoat = (h.bitesTaken < h.maxBites) &&
+                    !(state.phase === 'completed' && state.eatMode && state.focusedHoleIndex === h.index);
+                return {
+                    hole: h,
+                    slot: slot,
+                    radius: 0.45 * baseSize,
+                    hitRadius: 0.56 * baseSize,
+                    baseSize: baseSize,
+                    isAliveOnBoat: isAliveOnBoat
+                };
+            });
+        }
+
+        function getBoatSurfaceYAt(clampedX, clampedZ) {
+            let topY = 0.45;
+            const slotsInfo = getAllServedSlotInfoList();
+            for (let i = 0; i < slotsInfo.length; i++) {
+                const info = slotsInfo[i];
+                if (!info.isAliveOnBoat) continue;
+                const r = info.radius;
+                const dist = Math.hypot(clampedX - info.slot.x, clampedZ - info.slot.z);
+                if (dist < r) {
+                    const domeH = Math.sqrt(Math.max(0, r * r - dist * dist));
+                    topY = Math.max(topY, info.slot.y + domeH);
+                }
+            }
+            return topY;
+        }
+
+        function findAliveSlotAt(x, z) {
+            const slotsInfo = getAllServedSlotInfoList();
+            let best = null;
+            let bestDist = Infinity;
+            for (let i = 0; i < slotsInfo.length; i++) {
+                const info = slotsInfo[i];
+                if (!info.isAliveOnBoat) continue;
+                const d = Math.hypot(x - info.slot.x, z - info.slot.z);
+                if (d <= info.hitRadius && d < bestDist) {
+                    bestDist = d;
+                    best = info;
+                }
+            }
+            return best;
+        }
+
+        // カーソル（クリックしながら動かす）位置の真下にあるたこ焼き表面の正確な交点を取得
+        function raycastToppingSurface(clientX, clientY) {
+            const container = document.getElementById('canvas-container');
+            if (!container || !camera || !boatGroup) return null;
+            boatGroup.updateMatrixWorld(true);
+
+            const rect = container.getBoundingClientRect();
+            pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+            pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+            raycaster.setFromCamera(pointerNDC, camera);
+
+            // 1. 舟皿上のたこ焼き球体そのものとの直接交差を最優先で取得
+            const aliveMeshes = state.holes
+                .filter(h => h.hasBatter && h.isServed && h.bitesTaken < h.maxBites && h.ballMesh.visible)
+                .map(h => h.doughSphere);
+
+            if (aliveMeshes.length > 0) {
+                const ballHits = raycaster.intersectObjects(aliveMeshes, false);
+                if (ballHits.length > 0) {
+                    return ballHits[0].point.clone();
+                }
+            }
+
+            // 2. 球体のすぐ外側フチをなぞった場合は、たこ焼き天面高さの水平面との交点を使用
+            const topPlaneY = boatGroup.position.y + 1.15;
+            const toppingPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -topPlaneY);
+            const hit = new THREE.Vector3();
+            return raycaster.ray.intersectPlane(toppingPlane, hit) ? hit : null;
+        }
+
+        function createSmoothToppingLineMesh(stroke, radius, capGeo, mat) {
+            const group = new THREE.Group();
+            if (!stroke || stroke.length === 0) return group;
+
+            if (stroke.length === 1) {
+                const cap = new THREE.Mesh(capGeo, mat);
+                cap.position.set(stroke[0].x, stroke[0].y, stroke[0].z);
+                group.add(cap);
+                return group;
+            }
+
+            const pts = stroke.map(p => new THREE.Vector3(p.x, p.y, p.z));
+            const curve = new THREE.CatmullRomCurve3(pts);
+            const tubularSegments = Math.min(80, Math.max(8, stroke.length * 3));
+            const tubeGeo = new THREE.TubeGeometry(curve, tubularSegments, radius, 8, false);
+            const tubeMesh = new THREE.Mesh(tubeGeo, mat);
+            group.add(tubeMesh);
+
+            const startCap = new THREE.Mesh(capGeo, mat);
+            startCap.position.copy(pts[0]);
+            const endCap = new THREE.Mesh(capGeo, mat);
+            endCap.position.copy(pts[pts.length - 1]);
+            group.add(startCap, endCap);
+
+            return group;
+        }
+
+        function applyToppingAt(worldPt, isNewStroke) {
+            if (!boatGroup || !boatGroup.visible || !worldPt) return;
+            boatGroup.updateMatrixWorld(true);
+            const localPt = boatGroup.worldToLocal(worldPt.clone());
+            const clampedX = Math.max(-1.55, Math.min(1.55, localPt.x));
+            const clampedZ = Math.max(-0.72, Math.min(0.72, localPt.z));
+
+            const targetSlot = findAliveSlotAt(clampedX, clampedZ);
+            if (!targetSlot) {
+                // たこ焼きが無い場所ではストロークを途切れさせる
+                return;
+            }
+
+            const surfaceY = getBoatSurfaceYAt(clampedX, clampedZ);
+
+            if (state.topping === 'sauce') {
+                const sy = surfaceY + 0.022;
+                const lastStroke = state.toppings.sauceStrokes[state.toppings.sauceStrokes.length - 1];
+                const lastHoleIdx = lastStroke && lastStroke.length > 0 ? lastStroke[lastStroke.length - 1].holeIdx : -1;
+
+                if (isNewStroke || !lastStroke || lastHoleIdx !== targetSlot.hole.index) {
+                    if (state.toppings.sauceStrokes.length >= MAX_STROKES_PER_TYPE) {
+                        state.toppings.sauceStrokes.shift();
+                    }
+                    state.toppings.sauceStrokes.push([{
+                        x: clampedX,
+                        y: sy,
+                        z: clampedZ,
+                        holeIdx: targetSlot.hole.index
+                    }]);
+                } else {
+                    const prev = lastStroke[lastStroke.length - 1];
+                    if (lastStroke.length < 80 && Math.hypot(clampedX - prev.x, clampedZ - prev.z) > 0.015) {
+                        lastStroke.push({
+                            x: clampedX,
+                            y: sy,
+                            z: clampedZ,
+                            holeIdx: targetSlot.hole.index
+                        });
+                    }
+                }
+                rebuildToppingMeshes(false);
+            } else if (state.topping === 'mayo') {
+                const my = surfaceY + 0.048;
+                const lastStroke = state.toppings.mayoStrokes[state.toppings.mayoStrokes.length - 1];
+                const lastHoleIdx = lastStroke && lastStroke.length > 0 ? lastStroke[lastStroke.length - 1].holeIdx : -1;
+
+                if (isNewStroke || !lastStroke || lastHoleIdx !== targetSlot.hole.index) {
+                    if (state.toppings.mayoStrokes.length >= MAX_STROKES_PER_TYPE) {
+                        state.toppings.mayoStrokes.shift();
+                    }
+                    state.toppings.mayoStrokes.push([{
+                        x: clampedX,
+                        y: my,
+                        z: clampedZ,
+                        holeIdx: targetSlot.hole.index
+                    }]);
+                } else {
+                    const prev = lastStroke[lastStroke.length - 1];
+                    if (lastStroke.length < 80 && Math.hypot(clampedX - prev.x, clampedZ - prev.z) > 0.015) {
+                        lastStroke.push({
+                            x: clampedX,
+                            y: my,
+                            z: clampedZ,
+                            holeIdx: targetSlot.hole.index
+                        });
+                    }
+                }
+                rebuildToppingMeshes(false);
+            } else if (state.topping === 'katsu') {
+                const now = performance.now();
+                if (!isNewStroke && now - lastKatsuDropTime < 45) return;
+                lastKatsuDropTime = now;
+                if (fallingParticles.length >= MAX_PARTICLES) return;
+
+                for (let i = 0; i < 3; i++) {
+                    if (state.toppings.katsuobushiPositions.length >= MAX_KATSU) break;
+                    if (fallingParticles.length >= MAX_PARTICLES) break;
+                    const px = Math.max(-1.45, Math.min(1.45, clampedX + (Math.random() - 0.5) * 0.34));
+                    const pz = Math.max(-0.62, Math.min(0.62, clampedZ + (Math.random() - 0.5) * 0.3));
+                    const katsuSlot = findAliveSlotAt(px, pz);
+                    if (!katsuSlot) continue;
+
+                    const landY = getBoatSurfaceYAt(px, pz) + 0.035 + Math.random() * 0.035;
+                    const phase = Math.random() * Math.PI * 2;
+
+                    const dropFlake = new THREE.Mesh(SHARED_GEO.katsuFlake, SHARED_MAT.katsu);
+                    const worldStart = new THREE.Vector3(px, 1.8 + Math.random() * 0.3, pz).applyMatrix4(boatGroup.matrixWorld);
+                    dropFlake.position.copy(worldStart);
+                    dropFlake.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, phase);
+                    scene.add(dropFlake);
+
+                    fallingParticles.push({
+                        mesh: dropFlake,
+                        vx: (Math.random() - 0.5) * 0.35,
+                        vy: -(1.7 + Math.random() * 0.7),
+                        vz: (Math.random() - 0.5) * 0.35,
+                        rvx: (Math.random() - 0.5) * 5,
+                        rvy: (Math.random() - 0.5) * 5,
+                        isKatsu: true,
+                        katsuTarget: {
+                            x: px,
+                            y: landY,
+                            z: pz,
+                            phase: phase,
+                            holeIdx: katsuSlot.hole.index
+                        }
+                    });
+                }
+            }
+        }
+
+        // トッピング一括再構築：
+        // ・舟皿側(toppingGroup)には「まだ食べられておらず、浮上してもいないたこ焼き」の分だけ描画（＝選んだたこ焼きの元の場所からは消える）
+        // ・単体たこ焼き側(itemToppingGroup)にはそのたこ焼き自身の分をしっかり生成・保持（＝浮き上がったたこ焼きの上からは消えない）
+        function rebuildToppingMeshes(forceImmediate = false) {
+            if (!toppingGroup) return;
+            const now = performance.now();
+            if (!forceImmediate && now - lastToppingRebuildTime < 25) return;
+            lastToppingRebuildTime = now;
+
+            while (toppingGroup.children.length > 0) {
+                toppingGroup.remove(toppingGroup.children[0]);
+            }
+
+            const slotsInfo = getAllServedSlotInfoList();
+
+            // 各たこ焼き自身のトッピンググループは、まだ食べ終わっていないたこ焼き分を最新状態に同期
+            slotsInfo.forEach(info => {
+                if (info.hole.bitesTaken >= info.hole.maxBites) {
+                    while (info.hole.itemToppingGroup.children.length > 0) {
+                        info.hole.itemToppingGroup.remove(info.hole.itemToppingGroup.children[0]);
+                    }
+                    return;
+                }
+                while (info.hole.itemToppingGroup.children.length > 0) {
+                    info.hole.itemToppingGroup.remove(info.hole.itemToppingGroup.children[0]);
+                }
+            });
+
+            // 1. ソース描画
+            state.toppings.sauceStrokes.forEach(stroke => {
+                // 舟皿上に残っているたこ焼き上の点だけ舟皿に描画
+                const aliveBoatPts = stroke.filter(pt => {
+                    const slot = findAliveSlotAt(pt.x, pt.z);
+                    return Boolean(slot);
+                });
+                if (aliveBoatPts.length > 0) {
+                    toppingGroup.add(createSmoothToppingLineMesh(aliveBoatPts, 0.044, SHARED_GEO.sauceLineCap, SHARED_MAT.sauce));
+                }
+
+                // 各たこ焼き単体側にもそのたこ焼き上のソースを必ず描画（浮き上がっても消えない）
+                slotsInfo.forEach(info => {
+                    if (info.hole.bitesTaken >= info.hole.maxBites) return;
+                    const localPts = stroke
+                        .filter(pt => {
+                            if (typeof pt.holeIdx === 'number') return pt.holeIdx === info.hole.index;
+                            return Math.hypot(pt.x - info.slot.x, pt.z - info.slot.z) <= info.hitRadius;
+                        })
+                        .map(pt => ({
+                            x: (pt.x - info.slot.x) / info.baseSize,
+                            y: Math.max(0.24, (pt.y - info.slot.y) / info.baseSize + 0.025),
+                            z: (pt.z - info.slot.z) / info.baseSize
+                        }));
+                    if (localPts.length > 0) {
+                        info.hole.itemToppingGroup.add(
+                            createSmoothToppingLineMesh(localPts, 0.044 / info.baseSize, SHARED_GEO.sauceLineCap, SHARED_MAT.sauce)
+                        );
+                    }
+                });
+            });
+
+            // 2. マヨネーズ描画
+            state.toppings.mayoStrokes.forEach(stroke => {
+                const aliveBoatPts = stroke.filter(pt => {
+                    const slot = findAliveSlotAt(pt.x, pt.z);
+                    return Boolean(slot);
+                });
+                if (aliveBoatPts.length > 0) {
+                    toppingGroup.add(createSmoothToppingLineMesh(aliveBoatPts, 0.034, SHARED_GEO.mayoLineCap, SHARED_MAT.mayo));
+                }
+
+                slotsInfo.forEach(info => {
+                    if (info.hole.bitesTaken >= info.hole.maxBites) return;
+                    const localPts = stroke
+                        .filter(pt => {
+                            if (typeof pt.holeIdx === 'number') return pt.holeIdx === info.hole.index;
+                            return Math.hypot(pt.x - info.slot.x, pt.z - info.slot.z) <= info.hitRadius;
+                        })
+                        .map(pt => ({
+                            x: (pt.x - info.slot.x) / info.baseSize,
+                            y: Math.max(0.27, (pt.y - info.slot.y) / info.baseSize + 0.048),
+                            z: (pt.z - info.slot.z) / info.baseSize
+                        }));
+                    if (localPts.length > 0) {
+                        info.hole.itemToppingGroup.add(
+                            createSmoothToppingLineMesh(localPts, 0.034 / info.baseSize, SHARED_GEO.mayoLineCap, SHARED_MAT.mayo)
+                        );
+                    }
+                });
+            });
+
+            // 3. 鰹節描画
+            state.toppings.katsuobushiPositions.forEach(pos => {
+                const aliveSlot = findAliveSlotAt(pos.x, pos.z);
+                if (aliveSlot) {
+                    const flake = new THREE.Mesh(SHARED_GEO.katsuFlake, SHARED_MAT.katsu);
+                    flake.position.set(pos.x, pos.y, pos.z);
+                    flake.rotation.set(-Math.PI / 2, 0, pos.phase || 0);
+                    flake.userData.baseY = pos.y;
+                    flake.userData.phase = pos.phase || 0;
+                    toppingGroup.add(flake);
+                }
+
+                slotsInfo.forEach(info => {
+                    if (info.hole.bitesTaken >= info.hole.maxBites) return;
+                    const belongs = (typeof pos.holeIdx === 'number')
+                        ? (pos.holeIdx === info.hole.index)
+                        : (Math.hypot(pos.x - info.slot.x, pos.z - info.slot.z) <= info.hitRadius);
+
+                    if (belongs) {
+                        const lx = (pos.x - info.slot.x) / info.baseSize;
+                        const lz = (pos.z - info.slot.z) / info.baseSize;
+                        const ly = Math.max(0.3, (pos.y - info.slot.y) / info.baseSize + 0.065);
+                        const miniKatsu = new THREE.Mesh(SHARED_GEO.katsuFlake, SHARED_MAT.katsu);
+                        miniKatsu.position.set(lx, ly, lz);
+                        miniKatsu.rotation.set(-Math.PI / 2, 0, pos.phase || 0);
+                        info.hole.itemToppingGroup.add(miniKatsu);
+                    }
+                });
+            });
+        }
+
+        // ==========================================
+        // 完成・評価・保存・共有・食べるモード（最大5口）
+        // ==========================================
+        function generateTenCharRoomId() {
+            const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+            let result = '';
+            const arr = new Uint32Array(10);
+            if (window.crypto && window.crypto.getRandomValues) {
+                window.crypto.getRandomValues(arr);
+                for (let i = 0; i < 10; i++) {
+                    result += chars[arr[i] % chars.length];
+                }
+            } else {
+                for (let i = 0; i < 10; i++) {
+                    result += chars[Math.floor(Math.random() * chars.length)];
+                }
+            }
+            return result;
+        }
+
+        function saveRoomPayload(roomId, payload) {
+            try {
+                localStorage.setItem(ROOM_STORAGE_PREFIX + roomId, JSON.stringify(payload));
+            } catch (_) {}
+        }
+
+        function loadRoomPayload(roomId) {
+            try {
+                const raw = localStorage.getItem(ROOM_STORAGE_PREFIX + roomId);
+                return raw ? JSON.parse(raw) : null;
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function buildRoomShareUrl(roomId, payload) {
+            const jsonStr = JSON.stringify(payload);
+            const bytes = new TextEncoder().encode(jsonStr);
+            let binStr = '';
+            for (let i = 0; i < bytes.length; i++) {
+                binStr += String.fromCharCode(bytes[i]);
+            }
+            const encoded = encodeURIComponent(btoa(binStr));
+            return `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(roomId)}&tako=${encoded}`;
+        }
+
+        function finishAndCompleteTakoyaki() {
+            state.phase = 'completed';
+            state.eatMode = false;
+            state.focusedHoleIndex = null;
+
+            state.holes.forEach(h => {
+                if (h.hasBatter) {
+                    h.maxBites = Math.max(1, Math.min(5, Math.round(2 + h.batterAmount * 1.3)));
+                    h.bitesTaken = 0;
+                    h.octoGroup.visible = false;
+                }
+            });
+
+            rebuildToppingMeshes(true);
+
+            const evalData = evaluateTakoyaki();
+            state.currentEvaluation = evalData;
+
+            const roomId = state.roomId || generateTenCharRoomId();
+            state.roomId = roomId;
+            const payload = serializeCurrentTakoyaki();
+            payload.roomId = roomId;
+            saveRoomPayload(roomId, payload);
+
+            try {
+                const nextUrl = buildRoomShareUrl(roomId, payload);
+                window.history.replaceState({ roomId }, '', nextUrl);
+            } catch (_) {}
+
+            document.getElementById('serving-hud').classList.add('hidden');
+            document.getElementById('completed-hud').classList.remove('hidden');
+            document.getElementById('eval-rank').textContent = `${evalData.rank}（${evalData.score}点）`;
+            document.getElementById('eval-comment').textContent = `${evalData.comment} [Room: ${roomId}]`;
+            document.getElementById('eat-guide-label').textContent = '🥢 食べたい1個をタップすると目の前に浮きます';
+            document.getElementById('bite-counter').textContent = 'かじり具合: 選択待ち';
+
+            saveCurrentToZukan(evalData);
+            playSound('complete');
+            showToast(`完成！Room「${roomId}」のURLが発行されました`);
+        }
+
+        function evaluateTakoyaki() {
+            const active = state.holes.filter(h => h.hasBatter);
+            if (active.length === 0) {
+                return { rank: '★ 修行中 ★', score: 50, comment: 'まずは生地を焼いてみよう！' };
+            }
+
+            let score = 85;
+            const ruinedCount = active.filter(h => h.isRuined).length;
+            const burntCount = active.filter(h => h.cookProgress > 1.35).length;
+            const rawCount = active.filter(h => h.cookProgress < 0.35).length;
+            const avgOil = active.reduce((s, h) => s + h.oilAmount, 0) / active.length;
+
+            score -= ruinedCount * 10;
+            score -= burntCount * 12;
+            score -= rawCount * 12;
+            if (avgOil > 1.15) score -= 10;
+            if (state.spillAmount > 0.8) score -= 8;
+
+            const hasTopping = state.toppings.sauceStrokes.length > 0 ||
+                state.toppings.mayoStrokes.length > 0 ||
+                state.toppings.katsuobushiPositions.length > 0;
+            if (hasTopping) score += 8;
+
+            score = Math.max(15, Math.min(100, Math.round(score)));
+
+            let rank = '☆ 屋台の見習い ☆';
+            let comment = '個性あふれる一杯！タップで浮かべてかじってみよう';
+            if (score >= 90) {
+                rank = '👑 伝説のたこ焼き職人 👑';
+                comment = '焼き加減・形・トッピングすべて極上！最高のたこ焼きです！';
+            } else if (score >= 75) {
+                rank = '🔥 名人級たこ焼き 🔥';
+                comment = '外は香ばしく中はトロッ！友達にも自慢したくなる出来栄えです。';
+            } else if (burntCount > 0) {
+                rank = '🖤 香ばしすぎる焦げ味 🖤';
+                comment = 'ちょっと焼きすぎちゃったかも？それもまた一興！';
+            }
+
+            return { rank, score, comment };
+        }
+
+        function handleEatingTap(clientX, clientY) {
+            const container = document.getElementById('canvas-container');
+            const rect = container.getBoundingClientRect();
+            pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+            pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+            raycaster.setFromCamera(pointerNDC, camera);
+
+            if (state.eatMode && state.focusedHoleIndex !== null) {
+                const h = state.holes[state.focusedHoleIndex];
+                if (h && h.bitesTaken < h.maxBites) {
+                    h.bitesTaken += 1;
+                    playSound('bite');
+
+                    if (h.bitesTaken >= h.maxBites) {
+                        rebuildToppingMeshes(true);
+                        document.getElementById('bite-counter').textContent = `完食！（${h.maxBites}/${h.maxBites}口）`;
+                        document.getElementById('eat-guide-label').textContent = '😋 完食！別のたこ焼きをタップして食べよう';
+                        showToast('パクッと完食！ごちそうさまでした！');
+                        setTimeout(() => {
+                            if (state.phase === 'completed') {
+                                state.eatMode = false;
+                                state.focusedHoleIndex = null;
+                                rebuildToppingMeshes(true);
+                                document.getElementById('eat-guide-label').textContent = '🥢 食べたい1個をタップすると目の前に浮きます';
+                                document.getElementById('bite-counter').textContent = 'かじり具合: 選択待ち';
+                            }
+                        }, 650);
+                    } else {
+                        document.getElementById('bite-counter').textContent = `かじり具合: ${h.bitesTaken} / ${h.maxBites} 口`;
+                        document.getElementById('eat-guide-label').textContent = '🍴 目の前の断面をチェック！画面タップでもう一口';
+                        showToast(`一口かじった！（${h.bitesTaken}/${h.maxBites}口）断面が見えるよ！`);
+                    }
+                }
+                return;
+            }
+
+            const servedMeshes = state.holes
+                .filter(h => h.hasBatter && h.isServed && h.bitesTaken < h.maxBites)
+                .map(h => h.ballMesh);
+
+            const hits = raycaster.intersectObjects(servedMeshes, true);
+            if (hits.length > 0) {
+                const hitObj = hits[0].object;
+                const targetHole = state.holes.find(h => {
+                    let curr = hitObj;
+                    while (curr) {
+                        if (curr === h.ballMesh) return true;
+                        curr = curr.parent;
+                    }
+                    return false;
+                });
+                if (targetHole) {
+                    state.eatMode = true;
+                    state.focusedHoleIndex = targetHole.index;
+                    // 元の舟皿の場所のトッピングを消し、選ばれたたこ焼き上のトッピングは維持する
+                    rebuildToppingMeshes(true);
+
+                    document.getElementById('eat-guide-label').textContent = '🍴 目の前に浮いたよ！画面タップで一口ずつかじろう';
+                    document.getElementById('bite-counter').textContent = `かじり具合: ${targetHole.bitesTaken} / ${targetHole.maxBites} 口`;
+                    playSound('pop');
+                    showToast('たこ焼きが浮いた！トッピングも一緒に食べられます');
+                }
+            }
+        }
+
+        // ==========================================
+        // 図鑑保存・閲覧・削除・URL共有
+        // ==========================================
+        function serializeCurrentTakoyaki() {
+            return {
+                id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+                createdAt: new Date().toLocaleString('ja-JP'),
+                evaluation: state.currentEvaluation || evaluateTakoyaki(),
+                holes: state.holes.map(h => ({
+                    hasBatter: h.hasBatter,
+                    batterAmount: Number(h.batterAmount.toFixed(2)),
+                    hasOctopus: h.hasOctopus,
+                    veggieCount: h.veggies.length,
+                    cookProgress: Number(h.cookProgress.toFixed(2)),
+                    isRuined: h.isRuined,
+                    maxBites: h.maxBites
+                })),
+                toppings: state.toppings
+            };
+        }
+
+        function saveCurrentToZukan(evalData) {
+            try {
+                const list = loadZukanList();
+                const item = serializeCurrentTakoyaki();
+                if (evalData) item.evaluation = evalData;
+                list.unshift(item);
+                localStorage.setItem(ZUKAN_STORAGE_KEY, JSON.stringify(list.slice(0, 30)));
+                updateZukanBadge();
+            } catch (_) {}
+        }
+
+        function loadZukanList() {
+            try {
+                const raw = localStorage.getItem(ZUKAN_STORAGE_KEY);
+                return raw ? JSON.parse(raw) : [];
+            } catch (_) {
+                return [];
+            }
+        }
+
+        function updateZukanBadge() {
+            const el = document.getElementById('zukan-count');
+            if (el) el.textContent = String(loadZukanList().length);
+        }
+
+        function openZukanModal() {
+            const modal = document.getElementById('zukan-modal');
+            const listEl = document.getElementById('zukan-list');
+            const items = loadZukanList();
+            listEl.innerHTML = '';
+
+            if (items.length === 0) {
+                listEl.innerHTML = '<div class="col-span-full text-center py-8 text-amber-100/70 text-sm">まだ図鑑にたこ焼きがありません。焼いて完成させると自動保存されます！</div>';
+            } else {
+                items.forEach(item => {
+                    const card = document.createElement('div');
+                    card.className = 'rounded-2xl bg-stone-900/90 border border-amber-500/25 p-3 flex flex-col justify-between gap-2';
+                    card.innerHTML = `
+                        <div>
+                            <div class="text-xs text-amber-200/60">${item.createdAt}</div>
+                            <div class="text-sm font-black text-amber-300 mt-0.5">${item.evaluation?.rank || 'たこ焼き'} (${item.evaluation?.score ?? '--'}点)</div>
+                            <div class="text-xs text-amber-100/80 mt-1">${item.evaluation?.comment || ''}</div>
+                        </div>
+                        <div class="flex items-center gap-2 pt-1">
+                            <button onclick="loadTakoyakiFromData('${item.id}')" class="flex-1 btn-tactile rounded-xl bg-amber-500 text-stone-950 font-black py-1.5 text-xs">
+                                👀 3D観察・食べる
+                            </button>
+                            <button onclick="deleteZukanItem('${item.id}')" class="btn-tactile rounded-xl bg-rose-950 text-rose-200 border border-rose-500/40 px-3 py-1.5 text-xs font-bold">
+                                🗑️ 削除
+                            </button>
+                        </div>
+                    `;
+                    listEl.appendChild(card);
+                });
+            }
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeZukanModal() {
+            const modal = document.getElementById('zukan-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function deleteZukanItem(id) {
+            const next = loadZukanList().filter(i => i.id !== id);
+            localStorage.setItem(ZUKAN_STORAGE_KEY, JSON.stringify(next));
+            updateZukanBadge();
+            openZukanModal();
+            showToast('図鑑から削除しました');
+        }
+
+        function loadTakoyakiFromData(id) {
+            const item = loadZukanList().find(i => i.id === id);
+            if (!item) return;
+            applyTakoyakiPayload(item);
+            closeZukanModal();
+            showToast('図鑑からたこ焼きを呼び出しました！タップで観察・実食できます');
+        }
+
+        function applyTakoyakiPayload(data) {
+            resetAllHolesState();
+            state.phase = 'completed';
+            state.eatMode = false;
+            state.focusedHoleIndex = null;
+            state.currentEvaluation = data.evaluation || evaluateTakoyaki();
+            state.toppings = data.toppings || {
+                sauceStrokes: [],
+                mayoStrokes: [],
+                katsuobushiPositions: [],
+                katsuobushiCount: 0
+            };
+
+            ironGroup.visible = false;
+            boatGroup.visible = true;
+
+            (data.holes || []).forEach((hd, idx) => {
+                const h = state.holes[idx];
+                if (!h || !hd.hasBatter) return;
+                h.hasBatter = true;
+                h.batterAmount = hd.batterAmount || 1.0;
+                h.hasOctopus = Boolean(hd.hasOctopus);
+                h.cookProgress = hd.cookProgress || 0.85;
+                h.isRuined = Boolean(hd.isRuined);
+                h.isFlipped = true;
+                h.isServed = true;
+                h.bitesTaken = 0;
+                h.maxBites = hd.maxBites || Math.max(1, Math.min(5, Math.round(2 + h.batterAmount * 1.3)));
+                h.octoGroup.visible = false;
+                if (h.doughSphere.userData.fullSphereGeo) {
+                    h.doughSphere.geometry = h.doughSphere.userData.fullSphereGeo;
+                }
+                h.ballMesh.visible = true;
+
+                const vCount = Math.min(70, hd.veggieCount || 0);
+                for (let v = 0; v < vCount; v++) {
+                    addVeggieToHole(h, v % 3 === 0, null);
+                }
+            });
+
+            rebuildToppingMeshes(true);
+
+            document.getElementById('cooking-hud').classList.add('hidden');
+            document.getElementById('serving-hud').classList.add('hidden');
+            document.getElementById('completed-hud').classList.remove('hidden');
+            document.getElementById('eval-rank').textContent = `${state.currentEvaluation.rank}（${state.currentEvaluation.score}点）`;
+            document.getElementById('eval-comment').textContent = state.currentEvaluation.comment;
+            document.getElementById('eat-guide-label').textContent = '🥢 食べたい1個をタップすると目の前に浮きます';
+            document.getElementById('bite-counter').textContent = 'かじり具合: 選択待ち';
+        }
+
+        function shareCurrentTakoyaki() {
+            try {
+                if (!state.roomId) {
+                    state.roomId = generateTenCharRoomId();
+                }
+                const payload = serializeCurrentTakoyaki();
+                payload.roomId = state.roomId;
+                saveRoomPayload(state.roomId, payload);
+
+                const url = buildRoomShareUrl(state.roomId, payload);
+                try {
+                    window.history.replaceState({ roomId: state.roomId }, '', url);
+                } catch (_) {}
+
+                document.getElementById('share-url-input').value = url;
+                const modal = document.getElementById('share-modal');
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            } catch (_) {
+                showToast('共有URLの生成に失敗しました');
+            }
+        }
+
+        function closeShareModal() {
+            const modal = document.getElementById('share-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function copyShareUrl() {
+            const input = document.getElementById('share-url-input');
+            if (!input) return;
+            input.select();
+            input.setSelectionRange(0, 99999);
+            try {
+                document.execCommand('copy');
+                showToast('URLをコピーしました！友達に送ってみよう');
+            } catch (_) {
+                showToast('URLを選択しました。コピーして共有してください');
+            }
+        }
+
+        function checkSharedUrlOnLoad() {
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const roomParam = params.get('room');
+                const takoParam = params.get('tako');
+
+                if (takoParam) {
+                    const binStr = atob(decodeURIComponent(takoParam));
+                    const bytes = new Uint8Array(binStr.length);
+                    for (let i = 0; i < binStr.length; i++) {
+                        bytes[i] = binStr.charCodeAt(i);
+                    }
+                    const jsonStr = new TextDecoder().decode(bytes);
+                    const parsed = JSON.parse(jsonStr);
+                    if (parsed && Array.isArray(parsed.holes)) {
+                        const resolvedRoom = roomParam || parsed.roomId || generateTenCharRoomId();
+                        parsed.roomId = resolvedRoom;
+                        saveRoomPayload(resolvedRoom, parsed);
+                        applyTakoyakiPayload(parsed);
+                        state.roomId = resolvedRoom;
+                        showToast(`Room「${resolvedRoom}」の3Dたこ焼きを表示中！`);
+                        return true;
+                    }
+                }
+
+                if (roomParam) {
+                    const stored = loadRoomPayload(roomParam);
+                    if (stored && Array.isArray(stored.holes)) {
+                        applyTakoyakiPayload(stored);
+                        state.roomId = roomParam;
+                        showToast(`Room「${roomParam}」の3Dたこ焼きを表示中！`);
+                        return true;
+                    }
+                }
+            } catch (_) {}
+            return false;
+        }
+
+        // ==========================================
+        // ポインター＆画面リサイズイベント
+        // ==========================================
+        function raycastPlane(clientX, clientY) {
+            const container = document.getElementById('canvas-container');
+            const rect = container.getBoundingClientRect();
+            pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+            pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+            raycaster.setFromCamera(pointerNDC, camera);
+            const hit = new THREE.Vector3();
+            return raycaster.ray.intersectPlane(workPlane, hit) ? hit : null;
+        }
+
+        function onPointerDown(e) {
+            ensureAudio();
+            if (e.target.closest('button') || e.target.closest('input')) return;
+
+            state.isPointerDown = true;
+            state.downPointer = { x: e.clientX, y: e.clientY };
+            state.lastPointer = { x: e.clientX, y: e.clientY };
+
+            if (state.phase === 'completed') {
+                state.pointerMode = 'eat_or_cam';
+                return;
+            }
+
+            const worldPt = raycastPlane(e.clientX, e.clientY);
+            state.lastWorldPoint = worldPt;
+
+            if (state.phase === 'cooking') {
+                if (state.tool === 'oil' && worldPt) {
+                    state.pointerMode = 'tool';
+                    applyOilAt(worldPt);
+                } else if (state.tool === 'batter' && worldPt) {
+                    state.pointerMode = 'tool';
+                    pourBatterStep(worldPt, 0.08);
+                } else if (state.tool === 'octopus' && worldPt) {
+                    state.pointerMode = 'tool';
+                    placeOctopusAt(worldPt);
+                } else if (state.tool === 'veggie' && worldPt) {
+                    state.pointerMode = 'tool';
+                    dropVeggieAt(worldPt, true);
+                } else if (state.tool === 'pick') {
+                    state.pointerMode = 'tool';
+                } else {
+                    state.pointerMode = 'camera';
+                }
+            } else if (state.phase === 'serving') {
+                const allServed = state.holes.filter(h => h.hasBatter).every(h => h.isServed);
+                const topPt = allServed ? raycastToppingSurface(e.clientX, e.clientY) : worldPt;
+                state.lastWorldPoint = topPt || worldPt;
+                if (!allServed && worldPt) {
+                    state.pointerMode = 'tool';
+                    serveHoleToBoat(worldPt);
+                } else if (allServed && topPt) {
+                    state.pointerMode = 'tool';
+                    applyToppingAt(topPt, true);
+                } else {
+                    state.pointerMode = 'camera';
+                }
+            }
+        }
+
+        function onPointerMove(e) {
+            if (!state.isPointerDown) return;
+            const dx = e.clientX - state.lastPointer.x;
+            const dy = e.clientY - state.lastPointer.y;
+            state.lastPointer = { x: e.clientX, y: e.clientY };
+
+            const worldPt = raycastPlane(e.clientX, e.clientY);
+
+            if (state.pointerMode === 'tool') {
+                if (state.phase === 'cooking') {
+                    if (state.tool === 'oil' && worldPt) {
+                        applyOilAt(worldPt);
+                    } else if (state.tool === 'veggie' && worldPt) {
+                        dropVeggieAt(worldPt, false);
+                    } else if (state.tool === 'pick') {
+                        const startPt = state.lastWorldPoint || worldPt;
+                        if (startPt && worldPt) {
+                            tryFlipHoleBySwipe(startPt, worldPt, dy);
+                        }
+                    }
+                    if (worldPt) state.lastWorldPoint = worldPt;
+                } else if (state.phase === 'serving') {
+                    const allServed = state.holes.filter(h => h.hasBatter).every(h => h.isServed);
+                    const topPt = allServed ? raycastToppingSurface(e.clientX, e.clientY) : worldPt;
+                    if (allServed && topPt) {
+                        applyToppingAt(topPt, false);
+                    }
+                    if (topPt) state.lastWorldPoint = topPt;
+                }
+            } else {
+                state.camYaw -= dx * 0.008;
+                state.camPitch = Math.max(0.25, Math.min(1.55, state.camPitch + dy * 0.007));
+                updateCameraFromAngles();
+            }
+        }
+
+        function onPointerUp(e) {
+            if (!state.isPointerDown) return;
+            const movedDist = Math.hypot(e.clientX - state.downPointer.x, e.clientY - state.downPointer.y);
+
+            if (state.phase === 'completed' && movedDist < 10) {
+                handleEatingTap(e.clientX, e.clientY);
+            }
+
+            state.isPointerDown = false;
+            state.pointerMode = null;
+            state.lastWorldPoint = null;
+        }
+
+        function onWindowResize() {
+            const container = document.getElementById('canvas-container');
+            if (!container || !camera || !renderer) return;
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+
+        // ==========================================
+        // 毎フレーム更新＆アニメーションループ
+        // ==========================================
+        function updateVisuals(dt) {
+            const t = performance.now() * 0.004;
+
+            for (let i = fallingParticles.length - 1; i >= 0; i--) {
+                const p = fallingParticles[i];
+                p.mesh.position.x += p.vx * dt;
+                p.mesh.position.y += p.vy * dt;
+                p.mesh.position.z += p.vz * dt;
+
+                if (p.isKatsu) {
+                    p.mesh.position.x += Math.sin(t * 4.5 + i) * 0.28 * dt;
+                    p.mesh.rotation.z += 3.8 * dt;
+                } else {
+                    p.mesh.rotation.x += p.rvx * dt;
+                    p.mesh.rotation.y += p.rvy * dt;
+                }
+
+                let targetWorldY = 0.45;
+                if (p.isKatsu && p.katsuTarget) {
+                    targetWorldY = boatGroup.position.y + p.katsuTarget.y;
+                } else if (p.targetHole) {
+                    targetWorldY = ironGroup.position.y + p.targetHole.localPos.y + 0.28;
+                }
+
+                if (p.mesh.position.y <= targetWorldY) {
+                    if (p.isKatsu && p.katsuTarget) {
+                        state.toppings.katsuobushiPositions.push(p.katsuTarget);
+                        state.toppings.katsuobushiCount = state.toppings.katsuobushiPositions.length;
+                        rebuildToppingMeshes(true);
+                    } else if (p.targetHole) {
+                        addVeggieToHole(p.targetHole, p.isGinger, p.mesh.position.clone());
+                    }
+                    scene.remove(p.mesh);
+                    fallingParticles.splice(i, 1);
+                }
+            }
+
+            if (state.isPointerDown && state.pointerMode === 'tool' && state.phase === 'cooking' && state.tool === 'batter' && state.lastWorldPoint) {
+                pourBatterStep(state.lastWorldPoint, dt);
+            }
+
+            spillSurfaceMeshes.forEach((puddle, idx) => {
+                const req = 0.12 + idx * 0.14;
+                if (state.spillAmount > req) {
+                    puddle.visible = true;
+                    const s = Math.min(1.35, 0.4 + (state.spillAmount - req) * 1.1);
+                    puddle.scale.set(s, 1, s);
+                } else {
+                    puddle.visible = false;
+                }
+            });
+
+            spillDripMeshes.forEach((drip, idx) => {
+                const threshold = 0.35 + idx * 0.16;
+                if (state.spillAmount > threshold) {
+                    drip.visible = true;
+                    const s = Math.min(1.6, 0.45 + (state.spillAmount - threshold) * 1.4);
+                    drip.scale.set(1, s, 1);
+                } else {
+                    drip.visible = false;
+                }
+            });
+
+            Object.keys(toolMeshes).forEach(k => {
+                toolMeshes[k].visible = false;
+            });
+            if (state.phase === 'cooking' && state.lastWorldPoint && state.isPointerDown && state.pointerMode === 'tool') {
+                const activeToolMesh = toolMeshes[state.tool];
+                if (activeToolMesh) {
+                    activeToolMesh.visible = true;
+                    activeToolMesh.position.set(state.lastWorldPoint.x, 0.35, state.lastWorldPoint.z);
+                }
+            } else if (state.phase === 'serving' && state.lastWorldPoint && state.isPointerDown) {
+                const allServed = state.holes.filter(h => h.hasBatter).every(h => h.isServed);
+                if (!allServed && toolMeshes.pick) {
+                    toolMeshes.pick.visible = true;
+                    toolMeshes.pick.position.set(state.lastWorldPoint.x, 0.45, state.lastWorldPoint.z);
+                }
+            }
+
+            if (toppingGroup && boatGroup.visible) {
+                const children = toppingGroup.children;
+                for (let c = 0; c < children.length; c++) {
+                    const child = children[c];
+                    if (child.userData && child.userData.baseY !== undefined) {
+                        const ph = child.userData.phase || 0;
+                        child.position.y = child.userData.baseY + Math.sin(t * 2.6 + ph) * 0.015;
+                    }
+                }
+            }
+
+            const activeHoles = state.holes.filter(h => h.hasBatter);
+            if (state.phase === 'serving' && activeHoles.length > 0 && activeHoles.every(h => h.isServed)) {
+                ironGroup.visible = false;
+                boatGroup.visible = true;
+                updateServingGuide();
+            }
+
+            let boatSlotIdx = 0;
+            const cRaw = new THREE.Color(0xfde68a);
+            const cGolden = new THREE.Color(0xd97706);
+            const cBurnt = new THREE.Color(0x1c120b);
+
+            state.holes.forEach(h => {
+                if (h.oilAmount > 0) {
+                    h.oilMesh.material.opacity = Math.min(0.92, 0.25 + h.oilAmount * 0.52);
+                    const oilScale = Math.min(1.04, 0.55 + h.oilAmount * 0.42);
+                    const oilHeight = Math.min(2.6, 0.6 + h.oilAmount * 1.4);
+                    h.oilMesh.scale.set(oilScale, oilHeight, oilScale);
+                } else {
+                    h.oilMesh.material.opacity = 0;
+                }
+
+                if (!h.hasBatter) {
+                    h.ballMesh.visible = false;
+                    return;
+                }
+
+                if (!h.isServed && state.phase === 'cooking') {
+                    h.cookProgress = Math.min(2.0, h.cookProgress + dt * 0.065);
+                }
+
+                const tempColor = new THREE.Color().copy(cRaw);
+                if (h.cookProgress <= 1.0) {
+                    tempColor.lerp(cGolden, h.cookProgress);
+                } else {
+                    tempColor.copy(cGolden).lerp(cBurnt, Math.min(1, (h.cookProgress - 1.0) * 1.35));
+                }
+                if (h.oilAmount > 1.1) {
+                    tempColor.lerp(new THREE.Color(0xfef08a), 0.18);
+                    h.doughMat.roughness = 0.22;
+                } else {
+                    h.doughMat.roughness = 0.55;
+                }
+                h.doughMat.color.copy(tempColor);
+
+                if (h.isServed || state.phase === 'completed') {
+                    h.octoGroup.visible = false;
+                } else if (h.hasOctopus) {
+                    h.octoGroup.visible = true;
+                    const domeTop = 0.22 + Math.min(0.2, h.batterAmount * 0.13);
+                    h.octoGroup.position.set(h.octopusPos.x, domeTop, h.octopusPos.z);
+                }
+
+                const baseSize = 0.78 + Math.min(0.54, h.batterAmount * 0.32);
+                const ruinStretch = h.isRuined ? 1.14 : 1.0;
+
+                const isBitten = h.bitesTaken > 0 && h.bitesTaken < h.maxBites;
+                if (isBitten) {
+                    if (h.doughSphere.userData.bittenGeo && h.doughSphere.geometry !== h.doughSphere.userData.bittenGeo) {
+                        h.doughSphere.geometry = h.doughSphere.userData.bittenGeo;
+                    }
+                    h.biteCutGroup.visible = true;
+                    const biteRatio = h.bitesTaken / h.maxBites;
+                    const cutScale = Math.max(0.5, 1.08 - biteRatio * 0.45);
+                    h.biteCutGroup.scale.set(cutScale, cutScale, cutScale);
+
+                    if (h.innerOctoMesh) {
+                        h.innerOctoMesh.visible = Boolean(h.hasOctopus);
+                    }
+                    if (h.cutVeggieGroup) {
+                        h.cutVeggieGroup.visible = h.veggies.length > 0;
+                    }
+                } else {
+                    h.biteCutGroup.visible = false;
+                    if (h.isFlipped && h.doughSphere.userData.fullSphereGeo && h.doughSphere.geometry !== h.doughSphere.userData.fullSphereGeo) {
+                        h.doughSphere.geometry = h.doughSphere.userData.fullSphereGeo;
+                    } else if (!h.isFlipped && h.doughSphere.userData.domeGeo && h.doughSphere.geometry !== h.doughSphere.userData.domeGeo) {
+                        h.doughSphere.geometry = h.doughSphere.userData.domeGeo;
+                    }
+                }
+
+                if (h.itemToppingGroup) {
+                    const remainRatio = Math.max(0, 1 - (h.bitesTaken / h.maxBites));
+                    h.itemToppingGroup.visible = h.isServed && h.bitesTaken < h.maxBites && h.itemToppingGroup.children.length > 0;
+                    const topScale = Math.max(0.22, remainRatio);
+                    h.itemToppingGroup.scale.set(topScale, 1, topScale);
+                }
+
+                if (h.isServed) {
+                    if (!boatGroup.visible) {
+                        h.ballMesh.visible = false;
+                        return;
+                    }
+                    if (h.ballMesh.parent !== boatGroup) {
+                        boatGroup.add(h.ballMesh);
+                    }
+                    const slot = BOAT_SLOT_OFFSETS[boatSlotIdx % BOAT_SLOT_OFFSETS.length];
+                    boatSlotIdx += 1;
+
+                    if (state.phase === 'completed' && state.eatMode && state.focusedHoleIndex === h.index) {
+                        const camForward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+                        const floatWorldPos = camera.position.clone().addScaledVector(camForward, 2.15);
+                        const localFloat = boatGroup.worldToLocal(floatWorldPos);
+
+                        h.ballMesh.visible = true;
+                        h.ballMesh.position.lerp(localFloat, Math.min(1, dt * 10));
+
+                        const desiredYaw = Math.atan2(camera.position.x - floatWorldPos.x, camera.position.z - floatWorldPos.z);
+                        h.ballMesh.rotation.x += (0.12 - h.ballMesh.rotation.x) * Math.min(1, dt * 8);
+                        h.ballMesh.rotation.y += (desiredYaw - h.ballMesh.rotation.y) * Math.min(1, dt * 8);
+                        h.ballMesh.rotation.z += (0 - h.ballMesh.rotation.z) * Math.min(1, dt * 8);
+
+                        h.ballMesh.scale.lerp(new THREE.Vector3(baseSize * ruinStretch, baseSize, baseSize), Math.min(1, dt * 12));
+                    } else {
+                        const isEatenUp = h.bitesTaken >= h.maxBites;
+                        h.ballMesh.visible = !isEatenUp;
+                        if (!isEatenUp) {
+                            h.ballMesh.position.lerp(slot, Math.min(1, dt * 10));
+                            h.ballMesh.rotation.x += (0 - h.ballMesh.rotation.x) * Math.min(1, dt * 10);
+                            h.ballMesh.rotation.y += (0 - h.ballMesh.rotation.y) * Math.min(1, dt * 10);
+                            h.ballMesh.rotation.z += (h.targetFlipRotZ - h.ballMesh.rotation.z) * Math.min(1, dt * 12);
+                            h.ballMesh.scale.lerp(new THREE.Vector3(baseSize * ruinStretch, baseSize, baseSize), Math.min(1, dt * 12));
+                        }
+                    }
+                } else {
+                    h.ballMesh.visible = true;
+                    const targetX = h.localPos.x;
+                    const targetZ = h.localPos.z;
+                    const targetY = h.isFlipped
+                        ? 0.24 + Math.min(0.2, h.batterAmount * 0.12)
+                        : 0.02;
+                    h.ballMesh.position.lerp(new THREE.Vector3(targetX, targetY, targetZ), Math.min(1, dt * 12));
+                    h.ballMesh.rotation.z += (h.targetFlipRotZ - h.ballMesh.rotation.z) * Math.min(1, dt * 12);
+
+                    const flatY = h.isFlipped
+                        ? baseSize * 0.98
+                        : baseSize * (0.42 + Math.min(0.28, h.batterAmount * 0.18));
+                    h.ballMesh.scale.lerp(new THREE.Vector3(baseSize * ruinStretch, flatY, baseSize * ruinStretch), Math.min(1, dt * 12));
+                }
+            });
+        }
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const currentTime = now || performance.now();
+            const dt = Math.min(0.05, Math.max(0.001, (currentTime - lastClockTime) / 1000));
+            lastClockTime = currentTime;
+
+            updateVisuals(dt);
+            if (renderer && scene && camera) {
+                renderer.render(scene, camera);
+            }
+        }
+
+        // ==========================================
+        // 起動処理
+        // ==========================================
+        window.addEventListener('DOMContentLoaded', () => {
+            initThree();
+            updateZukanBadge();
+
+            const container = document.getElementById('canvas-container');
+            container.addEventListener('pointerdown', onPointerDown);
+            window.addEventListener('pointermove', onPointerMove);
+            window.addEventListener('pointerup', onPointerUp);
+            window.addEventListener('pointercancel', onPointerUp);
+            window.addEventListener('resize', onWindowResize);
+
+            const loadedShared = checkSharedUrlOnLoad();
+            if (!loadedShared) {
+                syncToolButtons();
+                updateStepUI();
+            }
+
+            requestAnimationFrame(animate);
+        });
+    </script>
+</body>
+</html>
