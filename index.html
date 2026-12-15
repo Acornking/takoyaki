@@ -1656,14 +1656,111 @@
         }
 
         function buildRoomShareUrl(roomId, payload) {
-            const jsonStr = JSON.stringify(payload);
+            // ソース・マヨの座標を丸め＆間引きして軽量化
+            const compactStrokes = (strokes) => (strokes || []).slice(-18).map(stroke =>
+                (stroke || []).filter((_, idx) => idx % 2 === 0 || idx === stroke.length - 1).map(pt => [
+                    Number(pt.x.toFixed(2)),
+                    Number(pt.y.toFixed(2)),
+                    Number(pt.z.toFixed(2)),
+                    typeof pt.holeIdx === 'number' ? pt.holeIdx : -1
+                ])
+            );
+
+            const compactPayload = {
+                r: roomId,
+                e: payload.evaluation ? {
+                    rk: payload.evaluation.rank,
+                    sc: payload.evaluation.score,
+                    cm: payload.evaluation.comment
+                } : null,
+                h: (payload.holes || []).map(hd => hd && hd.hasBatter ? [
+                    1,
+                    Number((hd.batterAmount || 1).toFixed(1)),
+                    hd.hasOctopus ? 1 : 0,
+                    Math.min(40, hd.veggieCount || 0),
+                    Number((hd.cookProgress || 0.85).toFixed(1)),
+                    hd.isRuined ? 1 : 0,
+                    hd.maxBites || 3
+                ] : [0]),
+                t: {
+                    s: compactStrokes(payload.toppings?.sauceStrokes),
+                    m: compactStrokes(payload.toppings?.mayoStrokes),
+                    k: (payload.toppings?.katsuobushiPositions || []).slice(-60).map(p => [
+                        Number(p.x.toFixed(2)),
+                        Number(p.y.toFixed(2)),
+                        Number(p.z.toFixed(2)),
+                        Number((p.phase || 0).toFixed(1)),
+                        typeof p.holeIdx === 'number' ? p.holeIdx : -1
+                    ])
+                }
+            };
+
+            const jsonStr = JSON.stringify(compactPayload);
             const bytes = new TextEncoder().encode(jsonStr);
             let binStr = '';
             for (let i = 0; i < bytes.length; i++) {
                 binStr += String.fromCharCode(bytes[i]);
             }
-            const encoded = encodeURIComponent(btoa(binStr));
-            return `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(roomId)}&tako=${encoded}`;
+            const b64 = btoa(binStr).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            // クエリは10桁Room IDのみにし、復元用データはハッシュ(#)に格納してURI Too Longを防止
+            return `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(roomId)}#d=${b64}`;
+        }
+
+        function parseCompactPayload(rawToken) {
+            if (!rawToken) return null;
+            const norm = decodeURIComponent(rawToken).replace(/-/g, '+').replace(/_/g, '/');
+            const padLen = (4 - (norm.length % 4)) % 4;
+            const padded = norm + '='.repeat(padLen);
+            const binStr = atob(padded);
+            const bytes = new Uint8Array(binStr.length);
+            for (let i = 0; i < binStr.length; i++) {
+                bytes[i] = binStr.charCodeAt(i);
+            }
+            const jsonStr = new TextDecoder().decode(bytes);
+            const c = JSON.parse(jsonStr);
+            if (!c || !Array.isArray(c.h)) return null;
+
+            const expandStrokes = (arr) => (arr || []).map(stroke =>
+                (stroke || []).map(pt => ({
+                    x: Number(pt[0] || 0),
+                    y: Number(pt[1] || 0.9),
+                    z: Number(pt[2] || 0),
+                    holeIdx: typeof pt[3] === 'number' && pt[3] >= 0 ? pt[3] : undefined
+                }))
+            );
+
+            return {
+                roomId: c.r || null,
+                evaluation: c.e ? {
+                    rank: c.e.rk || '★ 完成たこ焼き ★',
+                    score: c.e.sc ?? 80,
+                    comment: c.e.cm || '友達から届いた3Dたこ焼き！'
+                } : null,
+                holes: c.h.map(hd => {
+                    if (!hd || !hd[0]) return { hasBatter: false };
+                    return {
+                        hasBatter: true,
+                        batterAmount: Number(hd[1] || 1),
+                        hasOctopus: Boolean(hd[2]),
+                        veggieCount: Number(hd[3] || 0),
+                        cookProgress: Number(hd[4] || 0.85),
+                        isRuined: Boolean(hd[5]),
+                        maxBites: Number(hd[6] || 3)
+                    };
+                }),
+                toppings: {
+                    sauceStrokes: expandStrokes(c.t?.s),
+                    mayoStrokes: expandStrokes(c.t?.m),
+                    katsuobushiPositions: (c.t?.k || []).map(p => ({
+                        x: Number(p[0] || 0),
+                        y: Number(p[1] || 0.9),
+                        z: Number(p[2] || 0),
+                        phase: Number(p[3] || 0),
+                        holeIdx: typeof p[4] === 'number' && p[4] >= 0 ? p[4] : undefined
+                    })),
+                    katsuobushiCount: (c.t?.k || []).length
+                }
+            };
         }
 
         function finishAndCompleteTakoyaki() {
@@ -2013,16 +2110,12 @@
             try {
                 const params = new URLSearchParams(window.location.search);
                 const roomParam = params.get('room');
-                const takoParam = params.get('tako');
+                const hashStr = window.location.hash || '';
+                const hashMatch = hashStr.match(/[#&]d=([^&]+)/);
+                const takoParam = (hashMatch && hashMatch[1]) || params.get('tako');
 
                 if (takoParam) {
-                    const binStr = atob(decodeURIComponent(takoParam));
-                    const bytes = new Uint8Array(binStr.length);
-                    for (let i = 0; i < binStr.length; i++) {
-                        bytes[i] = binStr.charCodeAt(i);
-                    }
-                    const jsonStr = new TextDecoder().decode(bytes);
-                    const parsed = JSON.parse(jsonStr);
+                    const parsed = parseCompactPayload(takoParam);
                     if (parsed && Array.isArray(parsed.holes)) {
                         const resolvedRoom = roomParam || parsed.roomId || generateTenCharRoomId();
                         parsed.roomId = resolvedRoom;
