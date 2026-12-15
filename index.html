@@ -920,6 +920,11 @@
             state.toppingPanelVisible = true;
             resetAllHolesState();
 
+            try {
+                const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+                window.history.replaceState({}, '', cleanUrl);
+            } catch (_) {}
+
             ironGroup.visible = true;
             boatGroup.visible = false;
 
